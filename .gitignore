@@ -1,0 +1,8 @@
+# Không đưa thư viện đã cài lên GitHub
+node_modules/
+
+# Không đưa cấu hình môi trường lên GitHub
+.env
+
+# Không đưa file nhật ký lỗi lên GitHub
+*.log

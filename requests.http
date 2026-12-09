@@ -1,0 +1,92 @@
+
+# ==========================================
+# SHOPMINI - KIỂM THỬ REST API
+# ==========================================
+
+# Khai báo địa chỉ Backend dùng chung
+@baseUrl = http://localhost:4000
+
+
+### 1. KIỂM TRA SERVER
+# Mong đợi HTTP 200 OK
+GET {{baseUrl}}/api/health
+
+
+### 2. LẤY TOÀN BỘ SẢN PHẨM
+# Mong đợi HTTP 200 và 6 sản phẩm ban đầu
+GET {{baseUrl}}/api/products
+
+
+### 3. TÌM KIẾM THEO TÊN
+# Mong đợi sản phẩm Áo thun basic
+GET {{baseUrl}}/api/products?keyword=thun
+
+
+### 4. LỌC THEO TÊN VÀ DANH MỤC
+# Danh mục Thời trang đã được mã hóa URL
+GET {{baseUrl}}/api/products?keyword=thun&category=Th%E1%BB%9Di%20trang
+
+
+### 5. LẤY MỘT SẢN PHẨM
+# Mong đợi sản phẩm có ID bằng 2
+GET {{baseUrl}}/api/products/2
+
+
+### 6. THÊM SẢN PHẨM MỚI
+# Mong đợi HTTP 201 Created
+POST {{baseUrl}}/api/products
+Content-Type: application/json
+
+{
+    "name": "Mũ lưỡi trai",
+    "price": 99000,
+    "category": "Phụ kiện",
+    "stock": 30
+}
+
+
+### 7. THÊM SẢN PHẨM SAI DỮ LIỆU
+# Mong đợi HTTP 400 Bad Request
+POST {{baseUrl}}/api/products
+Content-Type: application/json
+
+{
+    "name": "",
+    "price": -5
+}
+
+
+### 8. CẬP NHẬT SẢN PHẨM
+# Mong đợi HTTP 200 OK
+PUT {{baseUrl}}/api/products/1
+Content-Type: application/json
+
+{
+    "price": 135000,
+    "stock": 10
+}
+
+
+### 9. KIỂM TRA SẢN PHẨM VỪA CẬP NHẬT
+# Giá mới là 135000 và tồn kho bằng 10
+GET {{baseUrl}}/api/products/1
+
+
+### 10. XÓA SẢN PHẨM
+# Mong đợi HTTP 204 No Content
+DELETE {{baseUrl}}/api/products/6
+
+
+### 11. KIỂM TRA SẢN PHẨM ĐÃ XÓA
+# Mong đợi HTTP 404 Not Found
+GET {{baseUrl}}/api/products/6
+
+
+### 12. KIỂM TRA SẢN PHẨM KHÔNG TỒN TẠI
+# Mong đợi HTTP 404 Not Found
+GET {{baseUrl}}/api/products/999
+
+
+### 13. KIỂM TRA ROUTE KHÔNG TỒN TẠI
+# Mong đợi HTTP 404 Not Found
+GET {{baseUrl}}/api/xyz
