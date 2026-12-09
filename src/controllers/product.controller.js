@@ -161,6 +161,61 @@ export function create(req, res) {
 // PUT /api/products/:id
 // ==========================================
 
+// export function update(req, res) {
+
+//     // Lấy ID sản phẩm từ URL
+//     const id = Number(req.params.id);
+
+//     // Tìm vị trí sản phẩm trong mảng
+//     const index = products.findIndex(
+//         (p) => p.id === id
+//     );
+
+//     // Nếu không tìm thấy thì index bằng -1
+//     if (index === -1) {
+
+//         // Trả lỗi 404
+//         return res.status(404).json({
+//             message: "Không tìm thấy sản phẩm"
+//         });
+//     }
+
+//     // Kiểm tra dữ liệu cập nhật phải là object
+//     if (
+//         !req.body ||
+//         typeof req.body !== "object" ||
+//         Array.isArray(req.body)
+//     ) {
+
+//         // Trả lỗi 400 nếu body không hợp lệ
+//         return res.status(400).json({
+//             message: "Dữ liệu cập nhật không hợp lệ"
+//         });
+//     }
+
+//     // Gộp dữ liệu cũ và dữ liệu mới
+//     products[index] = {
+
+//         // Giữ lại dữ liệu sản phẩm cũ
+//         ...products[index],
+
+//         // Ghi đè các thuộc tính được gửi lên
+//         ...req.body,
+
+//         // Giữ nguyên ID ban đầu
+//         id: products[index].id
+//     };
+
+//     // Trả dữ liệu sản phẩm đã cập nhật
+//     return res.status(200).json(products[index]);
+// }
+
+
+// ==========================================
+// BÀI TẬP 3 - CẬP NHẬT CÓ KIỂM TRA DỮ LIỆU
+// PUT /api/products/:id
+// ==========================================
+
 export function update(req, res) {
 
     // Lấy ID sản phẩm từ URL
@@ -171,7 +226,7 @@ export function update(req, res) {
         (p) => p.id === id
     );
 
-    // Nếu không tìm thấy thì index bằng -1
+    // Kiểm tra sản phẩm có tồn tại không
     if (index === -1) {
 
         // Trả lỗi 404
@@ -180,33 +235,109 @@ export function update(req, res) {
         });
     }
 
-    // Kiểm tra dữ liệu cập nhật phải là object
+    // Lấy dữ liệu cập nhật từ Request Body
+    const body = req.body;
+
+    // Kiểm tra Body phải là đối tượng JSON
     if (
-        !req.body ||
-        typeof req.body !== "object" ||
-        Array.isArray(req.body)
+        !body ||
+        typeof body !== "object" ||
+        Array.isArray(body)
     ) {
 
-        // Trả lỗi 400 nếu body không hợp lệ
+        // Trả lỗi 400 nếu Body không hợp lệ
         return res.status(400).json({
             message: "Dữ liệu cập nhật không hợp lệ"
         });
     }
 
-    // Gộp dữ liệu cũ và dữ liệu mới
-    products[index] = {
+    // Khai báo các thuộc tính được phép sửa
+    const allowedFields = [
+        "name",
+        "price",
+        "category",
+        "stock"
+    ];
 
-        // Giữ lại dữ liệu sản phẩm cũ
+    // Kiểm tra thuộc tính ngoài danh sách
+    const hasInvalidField = Object.keys(body).some(
+        (key) => !allowedFields.includes(key)
+    );
+
+    // Không cho sửa ID hoặc thuộc tính lạ
+    if (hasInvalidField) {
+
+        // Trả lỗi 400
+        return res.status(400).json({
+            message: "Thuộc tính cập nhật không hợp lệ"
+        });
+    }
+
+    // Tạo dữ liệu sản phẩm sau khi cập nhật
+    const updatedProduct = {
+
+        // Sao chép toàn bộ dữ liệu cũ
         ...products[index],
 
-        // Ghi đè các thuộc tính được gửi lên
-        ...req.body,
+        // Ghi đè dữ liệu mới
+        ...body,
 
-        // Giữ nguyên ID ban đầu
+        // Giữ nguyên ID sản phẩm
         id: products[index].id
     };
 
-    // Trả dữ liệu sản phẩm đã cập nhật
+    // Lấy các thuộc tính để kiểm tra
+    const {
+        name,
+        price,
+        category,
+        stock
+    } = updatedProduct;
+
+    // Kiểm tra dữ liệu giống hàm create
+    if (
+
+        // Tên phải là chuỗi
+        typeof name !== "string" ||
+
+        // Tên không được rỗng
+        !name.trim() ||
+
+        // Giá phải là số nguyên
+        !Number.isInteger(price) ||
+
+        // Giá không được âm
+        price < 0 ||
+
+        // Danh mục phải là chuỗi
+        typeof category !== "string" ||
+
+        // Danh mục không được rỗng
+        !category.trim() ||
+
+        // Tồn kho phải là số nguyên
+        !Number.isInteger(stock) ||
+
+        // Tồn kho không được âm
+        stock < 0
+    ) {
+
+        // Trả lỗi 400 và không thay đổi dữ liệu cũ
+        return res.status(400).json({
+            message: "Dữ liệu sản phẩm không hợp lệ"
+        });
+    }
+
+    // Loại bỏ khoảng trắng thừa trong tên
+    updatedProduct.name = name.trim();
+
+    // Loại bỏ khoảng trắng thừa trong danh mục
+    updatedProduct.category = category.trim();
+
+    // Chỉ cập nhật sau khi kiểm tra thành công
+    products[index] = updatedProduct;
+
+    // Trả về sản phẩm đã được cập nhật
     return res.status(200).json(products[index]);
 }
 
@@ -240,4 +371,72 @@ export function remove(req, res) {
 
     // Trả HTTP 204 No Content
     return res.status(204).end();
+}
+
+// ==========================================
+// BÀI TẬP 1 - CẬP NHẬT TỒN KHO
+// PATCH /api/products/:id/stock
+// ==========================================
+
+export function updateStock(req, res) {
+
+    // Lấy ID sản phẩm từ URL
+    const id = Number(req.params.id);
+
+    // Tìm sản phẩm trong mảng dữ liệu
+    const index = products.findIndex(
+        (p) => p.id === id
+    );
+
+    // Kiểm tra sản phẩm có tồn tại không
+    if (index === -1) {
+
+        // Trả lỗi 404 nếu không tìm thấy
+        return res.status(404).json({
+            message: "Không tìm thấy sản phẩm"
+        });
+    }
+
+    // Lấy dữ liệu JSON gửi lên
+    const body = req.body;
+
+    // Kiểm tra Body chỉ được chứa thuộc tính stock
+    if (
+        !body ||
+        typeof body !== "object" ||
+        Array.isArray(body) ||
+        Object.keys(body).length !== 1 ||
+        !Object.hasOwn(body, "stock")
+    ) {
+
+        // Trả lỗi 400 nếu Body không đúng yêu cầu
+        return res.status(400).json({
+            message: "Chỉ được gửi thuộc tính stock"
+        });
+    }
+
+    // Lấy số lượng tồn kho
+    const { stock } = body;
+
+    // Kiểm tra tồn kho là số nguyên không âm
+    if (!Number.isInteger(stock) || stock < 0) {
+
+        // Trả lỗi 400 nếu tồn kho không hợp lệ
+        return res.status(400).json({
+            message: "Stock phải là số nguyên không âm"
+        });
+    }
+
+    // Cập nhật tồn kho và giữ nguyên dữ liệu khác
+    products[index] = {
+
+        // Sao chép các thuộc tính hiện tại
+        ...products[index],
+
+        // Ghi đè số lượng tồn kho
+        stock
+    };
+
+    // Trả về sản phẩm đã cập nhật
+    return res.status(200).json(products[index]);
 }

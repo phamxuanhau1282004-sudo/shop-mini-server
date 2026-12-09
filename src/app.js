@@ -8,6 +8,9 @@ import cors from "cors";
 // Import nhóm Route quản lý sản phẩm
 import productRoutes from "./routes/product.routes.js";
 
+// Import nhóm Route quản lý danh mục
+import categoryRoutes from "./routes/category.routes.js";
+
 // Khởi tạo ứng dụng Express
 const app = express();
 
@@ -65,6 +68,8 @@ app.use((req, res) => {
     });
 });
 
+// Gắn Route danh mục vào ứng dụng Express
+app.use("/api/categories", categoryRoutes);
 
 // Xuất ứng dụng để server.js sử dụng
 export default app;

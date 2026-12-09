@@ -90,3 +90,87 @@ GET {{baseUrl}}/api/products/999
 ### 13. KIỂM TRA ROUTE KHÔNG TỒN TẠI
 # Mong đợi HTTP 404 Not Found
 GET {{baseUrl}}/api/xyz
+
+### BÀI TẬP 1 - CẬP NHẬT TỒN KHO
+# Mong đợi HTTP 200
+PATCH {{baseUrl}}/api/products/1/stock
+Content-Type: application/json
+
+{
+    "stock": 25
+}
+
+
+### BÀI TẬP 1 - KIỂM TRA TỒN KHO ÂM
+# Mong đợi HTTP 400
+PATCH {{baseUrl}}/api/products/1/stock
+Content-Type: application/json
+
+{
+    "stock": -10
+}
+
+
+### BÀI TẬP 1 - GỬI THỪA THUỘC TÍNH
+# Mong đợi HTTP 400
+PATCH {{baseUrl}}/api/products/1/stock
+Content-Type: application/json
+
+{
+    "stock": 20,
+    "price": 50000
+}
+
+### BÀI TẬP 2 - LẤY DANH SÁCH DANH MỤC
+# Mong đợi HTTP 200 và các danh mục không trùng nhau
+GET {{baseUrl}}/api/categories
+
+### BÀI TẬP 3 - PUT GIÁ KHÔNG HỢP LỆ
+# Mong đợi HTTP 400
+PUT {{baseUrl}}/api/products/1
+Content-Type: application/json
+
+{
+    "price": -1
+}
+
+
+### BÀI TẬP 3 - PUT TỒN KHO ÂM
+# Mong đợi HTTP 400
+PUT {{baseUrl}}/api/products/1
+Content-Type: application/json
+
+{
+    "stock": -5
+}
+
+
+### BÀI TẬP 3 - PUT TÊN RỖNG
+# Mong đợi HTTP 400
+PUT {{baseUrl}}/api/products/1
+Content-Type: application/json
+
+{
+    "name": ""
+}
+
+
+### BÀI TẬP 3 - PUT THAY ĐỔI ID
+# Mong đợi HTTP 400
+PUT {{baseUrl}}/api/products/1
+Content-Type: application/json
+
+{
+    "id": 999
+}
+
+
+### BÀI TẬP 3 - PUT DỮ LIỆU HỢP LỆ
+# Mong đợi HTTP 200
+PUT {{baseUrl}}/api/products/1
+Content-Type: application/json
+
+{
+    "price": 145000,
+    "stock": 20
+}

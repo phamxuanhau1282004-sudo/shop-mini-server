@@ -34,5 +34,9 @@ router.put("/:id", productController.update);
 // Xóa sản phẩm theo ID
 router.delete("/:id", productController.remove);
 
+// PATCH /api/products/:id/stock
+// Chỉ cập nhật số lượng tồn kho
+router.patch("/:id/stock", productController.updateStock);
+
 // Xuất Router để app.js sử dụng
 export default router;
