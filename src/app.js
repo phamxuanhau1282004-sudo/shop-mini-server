@@ -54,10 +54,19 @@ app.use("/api/products", productRoutes);
 
 
 // ==========================================
-// 4. XỬ LÝ ĐƯỜNG DẪN KHÔNG TỒN TẠI
+// 4. ROUTE QUẢN LÝ DANH MỤC
+// BÀI TẬP VỀ NHÀ SỐ 2
 // ==========================================
 
-// Middleware chạy khi không có Route phù hợp
+// Gắn Route danh mục vào ứng dụng Express
+app.use("/api/categories", categoryRoutes);
+
+
+// ==========================================
+// 5. XỬ LÝ ĐƯỜNG DẪN KHÔNG TỒN TẠI
+// ==========================================
+
+// Middleware 404 phải được đặt sau tất cả Route
 app.use((req, res) => {
 
     // Trả về mã HTTP 404
@@ -68,8 +77,6 @@ app.use((req, res) => {
     });
 });
 
-// Gắn Route danh mục vào ứng dụng Express
-app.use("/api/categories", categoryRoutes);
 
 // Xuất ứng dụng để server.js sử dụng
 export default app;
