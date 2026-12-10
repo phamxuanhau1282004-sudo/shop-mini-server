@@ -1,176 +1,268 @@
 
 # ==========================================
-# SHOPMINI - KIỂM THỬ REST API
+# SHOPMINI - KIỂM THỬ REST API LAB 6
 # ==========================================
 
-# Khai báo địa chỉ Backend dùng chung
-@baseUrl = http://localhost:4000
+# Khai báo địa chỉ API dùng chung
+@api = http://localhost:4000/api
 
 
-### 1. KIỂM TRA SERVER
-# Mong đợi HTTP 200 OK
-GET {{baseUrl}}/api/health
+### 01. KIỂM TRA SERVER
+# Mong đợi HTTP 200
+GET {{api}}/health
 
 
-### 2. LẤY TOÀN BỘ SẢN PHẨM
-# Mong đợi HTTP 200 và 6 sản phẩm ban đầu
-GET {{baseUrl}}/api/products
+### 02. LẤY DANH SÁCH DANH MỤC
+# Mong đợi HTTP 200 và 4 danh mục
+GET {{api}}/categories
 
 
-### 3. TÌM KIẾM THEO TÊN
-# Mong đợi sản phẩm Áo thun basic
-GET {{baseUrl}}/api/products?keyword=thun
+### 03. LẤY DANH SÁCH SẢN PHẨM
+# Mong đợi HTTP 200 và 12 sản phẩm
+GET {{api}}/products
 
 
-### 4. LỌC THEO TÊN VÀ DANH MỤC
-# Danh mục Thời trang đã được mã hóa URL
-GET {{baseUrl}}/api/products?keyword=thun&category=Th%E1%BB%9Di%20trang
+### 04. PHÂN TRANG VÀ SẮP XẾP
+# Trang 1, mỗi trang 4 sản phẩm, giá tăng dần
+GET {{api}}/products?page=1&limit=4&sort=price_asc
 
 
-### 5. LẤY MỘT SẢN PHẨM
-# Mong đợi sản phẩm có ID bằng 2
-GET {{baseUrl}}/api/products/2
+### 05. KIỂM TRA TRANG THỨ HAI
+# Mong đợi 4 sản phẩm tiếp theo
+GET {{api}}/products?page=2&limit=4&sort=price_asc
 
 
-### 6. THÊM SẢN PHẨM MỚI
+### 06. TÌM KIẾM KHÔNG DẤU
+# Tìm các sản phẩm có tên chứa "áo"
+GET {{api}}/products?keyword=ao
+
+
+### 07. LỌC THEO DANH MỤC
+# Lấy sản phẩm thuộc danh mục ID 1
+GET {{api}}/products?categoryId=1
+
+
+### 08. LẤY CHI TIẾT SẢN PHẨM
+# Mong đợi HTTP 200
+GET {{api}}/products/1
+
+
+### 09. KIỂM TRA QUERY KHÔNG HỢP LỆ
+# Mong đợi HTTP 400 với 2 lỗi
+GET {{api}}/products?sort=abc&page=0
+
+
+### 10. THÊM SẢN PHẨM HỢP LỆ
 # Mong đợi HTTP 201 Created
-POST {{baseUrl}}/api/products
+POST {{api}}/products
 Content-Type: application/json
 
 {
     "name": "Mũ lưỡi trai",
     "price": 99000,
-    "category": "Phụ kiện",
-    "stock": 30
+    "stock": 30,
+    "categoryId": 4,
+    "image": "https://placehold.co/400x300?text=Mu",
+    "description": "Mũ thời trang"
 }
 
 
-### 7. THÊM SẢN PHẨM SAI DỮ LIỆU
-# Mong đợi HTTP 400 Bad Request
-POST {{baseUrl}}/api/products
+### 11. THÊM SẢN PHẨM SAI DỮ LIỆU
+# Mong đợi HTTP 400 với 3 lỗi
+POST {{api}}/products
 Content-Type: application/json
 
 {
-    "name": "",
-    "price": -5
-}
-
-
-### 8. CẬP NHẬT SẢN PHẨM
-# Mong đợi HTTP 200 OK
-PUT {{baseUrl}}/api/products/1
-Content-Type: application/json
-
-{
-    "price": 135000,
-    "stock": 10
-}
-
-
-### 9. KIỂM TRA SẢN PHẨM VỪA CẬP NHẬT
-# Giá mới là 135000 và tồn kho bằng 10
-GET {{baseUrl}}/api/products/1
-
-
-### 10. XÓA SẢN PHẨM
-# Mong đợi HTTP 204 No Content
-DELETE {{baseUrl}}/api/products/6
-
-
-### 11. KIỂM TRA SẢN PHẨM ĐÃ XÓA
-# Mong đợi HTTP 404 Not Found
-GET {{baseUrl}}/api/products/6
-
-
-### 12. KIỂM TRA SẢN PHẨM KHÔNG TỒN TẠI
-# Mong đợi HTTP 404 Not Found
-GET {{baseUrl}}/api/products/999
-
-
-### 13. KIỂM TRA ROUTE KHÔNG TỒN TẠI
-# Mong đợi HTTP 404 Not Found
-GET {{baseUrl}}/api/xyz
-
-### BÀI TẬP 1 - CẬP NHẬT TỒN KHO
-# Mong đợi HTTP 200
-PATCH {{baseUrl}}/api/products/1/stock
-Content-Type: application/json
-
-{
-    "stock": 25
-}
-
-
-### BÀI TẬP 1 - KIỂM TRA TỒN KHO ÂM
-# Mong đợi HTTP 400
-PATCH {{baseUrl}}/api/products/1/stock
-Content-Type: application/json
-
-{
-    "stock": -10
-}
-
-
-### BÀI TẬP 1 - GỬI THỪA THUỘC TÍNH
-# Mong đợi HTTP 400
-PATCH {{baseUrl}}/api/products/1/stock
-Content-Type: application/json
-
-{
-    "stock": 20,
-    "price": 50000
-}
-
-### BÀI TẬP 2 - LẤY DANH SÁCH DANH MỤC
-# Mong đợi HTTP 200 và các danh mục không trùng nhau
-GET {{baseUrl}}/api/categories
-
-### BÀI TẬP 3 - PUT GIÁ KHÔNG HỢP LỆ
-# Mong đợi HTTP 400
-PUT {{baseUrl}}/api/products/1
-Content-Type: application/json
-
-{
+    "name": "A",
     "price": -1
 }
 
 
-### BÀI TẬP 3 - PUT TỒN KHO ÂM
-# Mong đợi HTTP 400
-PUT {{baseUrl}}/api/products/1
+### 12. THÊM SẢN PHẨM SAI DANH MỤC
+# Mong đợi HTTP 400 do vi phạm khóa ngoại
+POST {{api}}/products
 Content-Type: application/json
 
 {
-    "stock": -5
+    "name": "Sản phẩm thử",
+    "price": 100000,
+    "stock": 10,
+    "categoryId": 99
 }
 
 
-### BÀI TẬP 3 - PUT TÊN RỖNG
-# Mong đợi HTTP 400
-PUT {{baseUrl}}/api/products/1
+### 13. CẬP NHẬT SẢN PHẨM
+# Cập nhật đầy đủ dữ liệu theo productSchema
+PUT {{api}}/products/1
 Content-Type: application/json
 
 {
-    "name": ""
+    "name": "Áo thun basic",
+    "price": 135000,
+    "stock": 12,
+    "categoryId": 1,
+    "image": "https://placehold.co/400x300?text=Ao+thun",
+    "description": "Áo thun cotton 100%"
 }
 
 
-### BÀI TẬP 3 - PUT THAY ĐỔI ID
-# Mong đợi HTTP 400
-PUT {{baseUrl}}/api/products/1
+### 14. ĐẶT HÀNG THÀNH CÔNG
+# Đặt 2 áo thun và 1 bình giữ nhiệt
+# Mong đợi HTTP 201 Created
+POST {{api}}/orders
 Content-Type: application/json
 
 {
-    "id": 999
+    "customerName": "Nguyễn Văn A",
+    "phone": "0901234567",
+    "address": "123 Đường ABC, Bình Dương",
+    "items": [
+        {
+            "productId": 1,
+            "quantity": 2
+        },
+        {
+            "productId": 4,
+            "quantity": 1
+        }
+    ]
 }
 
 
-### BÀI TẬP 3 - PUT DỮ LIỆU HỢP LỆ
+### 15. KIỂM TRA TỒN KHO SAU ĐẶT HÀNG
+# Áo thun giảm từ 12 xuống 10
+GET {{api}}/products/1
+
+
+### 16. LẤY CHI TIẾT ĐƠN HÀNG
+# Thay ID bằng ID thực tế vừa tạo nếu khác 1
+GET {{api}}/orders/1
+
+
+### 17. ĐẶT HÀNG VƯỢT TỒN KHO
+# Đặt 50 quần jean trong khi tồn kho chỉ có 5
+# Mong đợi HTTP 409 Conflict
+POST {{api}}/orders
+Content-Type: application/json
+
+{
+    "customerName": "Nguyễn Văn B",
+    "phone": "0912345678",
+    "address": "456 Đường ABC, Bình Dương",
+    "items": [
+        {
+            "productId": 2,
+            "quantity": 50
+        }
+    ]
+}
+
+
+### 18. KIỂM TRA TỒN KHO SAU KHI ĐẶT THẤT BẠI
+# Tồn kho quần jean vẫn bằng 5
+GET {{api}}/products/2
+
+
+### 19. XÓA SẢN PHẨM ĐÃ CÓ ĐƠN HÀNG
+# Mong đợi HTTP 409 Conflict
+DELETE {{api}}/products/1
+
+
+### 20. XÓA SẢN PHẨM CHƯA CÓ ĐƠN HÀNG
+# Thay ID bằng sản phẩm mới tạo tại Request 10
+# Mong đợi HTTP 204 No Content
+DELETE {{api}}/products/13
+
+
+### 21. KIỂM TRA SẢN PHẨM KHÔNG TỒN TẠI
+# Mong đợi HTTP 404 Not Found
+GET {{api}}/products/99999
+
+
+### 22. KIỂM TRA ID KHÔNG HỢP LỆ
+# Mong đợi HTTP 400 Bad Request
+GET {{api}}/products/abc
+
+
+### 23. KIỂM TRA ROUTE KHÔNG TỒN TẠI
+# Mong đợi HTTP 404 Not Found
+GET {{api}}/xyz
+
+
+# ==========================================
+# BÀI TẬP VỀ NHÀ LAB 6
+# ==========================================
+
+### 24. LẤY TOÀN BỘ ĐƠN HÀNG
 # Mong đợi HTTP 200
-PUT {{baseUrl}}/api/products/1
+GET {{api}}/orders
+
+
+### 25. LẤY ĐƠN HÀNG ĐANG CHỜ
+# Mong đợi HTTP 200
+GET {{api}}/orders?status=pending
+
+
+### 26. LỌC TRẠNG THÁI KHÔNG HỢP LỆ
+# Mong đợi HTTP 400
+GET {{api}}/orders?status=abc
+
+
+### 27. XÁC NHẬN ĐƠN HÀNG
+# Thay ID 1 bằng ID đơn hàng cần kiểm thử
+PATCH {{api}}/orders/1/status
 Content-Type: application/json
 
 {
-    "price": 145000,
-    "stock": 20
+    "status": "confirmed"
 }
+
+
+### 28. CẬP NHẬT TRẠNG THÁI KHÔNG HỢP LỆ
+# Mong đợi HTTP 400
+PATCH {{api}}/orders/1/status
+Content-Type: application/json
+
+{
+    "status": "abc"
+}
+
+
+### 29. KIỂM TRA TỒN KHO TRƯỚC KHI HỦY
+GET {{api}}/products/1
+
+
+### 30. HỦY ĐƠN HÀNG VÀ HOÀN LẠI TỒN KHO
+# Mong đợi HTTP 200 và status cancelled
+PATCH {{api}}/orders/1/status
+Content-Type: application/json
+
+{
+    "status": "cancelled"
+}
+
+
+### 31. KIỂM TRA TỒN KHO SAU KHI HỦY
+GET {{api}}/products/1
+
+
+### 32. KIỂM TRA BÌNH GIỮ NHIỆT SAU KHI HỦY
+GET {{api}}/products/4
+
+
+### 33. HỦY LẠI ĐƠN ĐÃ HỦY
+# Tồn kho không được cộng thêm lần nữa
+PATCH {{api}}/orders/1/status
+Content-Type: application/json
+
+{
+    "status": "cancelled"
+}
+
+
+### 34. KIỂM TRA TỒN KHO SAU LẦN HỦY THỨ HAI
+GET {{api}}/products/1
+
+
+### 35. LỌC DANH SÁCH ĐƠN ĐÃ HỦY
+GET {{api}}/orders?status=cancelled

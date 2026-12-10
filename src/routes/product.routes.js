@@ -1,42 +1,70 @@
 
-// Import Router từ thư viện Express
+// Import Router từ Express
 import { Router } from "express";
 
-// Import toàn bộ hàm trong Product Controller
+// Import toàn bộ Product Controller
 import * as productController
     from "../controllers/product.controller.js";
 
-// Khởi tạo Router quản lý sản phẩm
+// Import Middleware kiểm tra dữ liệu
+import { validate } from "../middlewares/validate.js";
+
+// Import các schema kiểm tra dữ liệu
+import {
+    idParamSchema,
+    productQuerySchema,
+    productSchema
+} from "../validators/product.schema.js";
+
+// Khởi tạo Router sản phẩm
 const router = Router();
 
-
-// ==========================================
-// KHAI BÁO CÁC API CRUD
-// ==========================================
-
 // GET /api/products
-// Lấy toàn bộ danh sách sản phẩm
-router.get("/", productController.getAll);
+router.get(
+    "/",
+    // Kiểm tra query tìm kiếm và phân trang
+    validate(productQuerySchema, "query"),
+    // Gọi Controller lấy danh sách sản phẩm
+    productController.getAll
+);
 
 // GET /api/products/:id
-// Lấy thông tin sản phẩm theo ID
-router.get("/:id", productController.getById);
+router.get(
+    "/:id",
+    // Kiểm tra ID sản phẩm
+    validate(idParamSchema, "params"),
+    // Gọi Controller lấy chi tiết
+    productController.getById
+);
 
 // POST /api/products
-// Thêm một sản phẩm mới
-router.post("/", productController.create);
+router.post(
+    "/",
+    // Kiểm tra Body sản phẩm
+    validate(productSchema),
+    // Gọi Controller thêm sản phẩm
+    productController.create
+);
 
 // PUT /api/products/:id
-// Cập nhật thông tin sản phẩm
-router.put("/:id", productController.update);
+router.put(
+    "/:id",
+    // Kiểm tra ID sản phẩm
+    validate(idParamSchema, "params"),
+    // Kiểm tra Body cập nhật
+    validate(productSchema),
+    // Gọi Controller cập nhật
+    productController.update
+);
 
 // DELETE /api/products/:id
-// Xóa sản phẩm theo ID
-router.delete("/:id", productController.remove);
-
-// PATCH /api/products/:id/stock
-// Chỉ cập nhật số lượng tồn kho
-router.patch("/:id/stock", productController.updateStock);
+router.delete(
+    "/:id",
+    // Kiểm tra ID sản phẩm
+    validate(idParamSchema, "params"),
+    // Gọi Controller xóa sản phẩm
+    productController.remove
+);
 
 // Xuất Router để app.js sử dụng
 export default router;

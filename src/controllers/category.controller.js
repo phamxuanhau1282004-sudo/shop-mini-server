@@ -1,27 +1,14 @@
 
-// Import danh sách sản phẩm hiện tại
-import { products } from "../data/products.js";
+// Import toàn bộ hàm của Category Model
+import * as Category from "../models/category.model.js";
 
-// ==========================================
-// GET /api/categories
-// LẤY DANH SÁCH DANH MỤC
-// ==========================================
+// Khai báo hàm lấy danh sách danh mục
+export async function getAll(req, res) {
 
-export function getCategories(req, res) {
+    // Truy vấn danh mục từ MySQL
+    const categories = await Category.findAll();
 
-    // Lấy tên danh mục từ từng sản phẩm
-    const categoryNames = products.map(
-        (product) => product.category
-    );
+    // Trả danh sách danh mục với HTTP 200
+    return res.status(200).json(categories);
 
-    // Sử dụng Set để loại bỏ danh mục trùng lặp
-    const uniqueCategories = new Set(
-        categoryNames
-    );
-
-    // Chuyển Set thành mảng
-    const result = [...uniqueCategories];
-
-    // Trả danh sách danh mục và HTTP 200
-    return res.status(200).json(result);
 }

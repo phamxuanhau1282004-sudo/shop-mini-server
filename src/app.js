@@ -1,30 +1,43 @@
 
-// Import thư viện Express để xây dựng API
+// Import thư viện Express
 import express from "express";
 
-// Import thư viện CORS để hỗ trợ gọi API khác origin
+// Import thư viện CORS
 import cors from "cors";
 
-// Import nhóm Route quản lý sản phẩm
+// Import Zod để cấu hình ngôn ngữ lỗi
+import { z } from "zod";
+
+// Import nhóm Route sản phẩm
 import productRoutes from "./routes/product.routes.js";
 
-// Import nhóm Route quản lý danh mục
+// Import nhóm Route danh mục
 import categoryRoutes from "./routes/category.routes.js";
+
+// Import nhóm Route đơn hàng
+import orderRoutes from "./routes/order.routes.js";
+
+// Import các Middleware xử lý lỗi
+import {
+    errorHandler,
+    notFound
+} from "./middlewares/errorHandler.js";
+
+// Cấu hình thông báo lỗi Zod bằng tiếng Việt
+z.config(z.locales.vi());
 
 // Khởi tạo ứng dụng Express
 const app = express();
-
 
 // ==========================================
 // 1. CẤU HÌNH MIDDLEWARE
 // ==========================================
 
-// Cho phép Frontend ở cổng khác gọi API
+// Cho phép Frontend gọi API khác origin
 app.use(cors());
 
-// Chuyển dữ liệu JSON gửi lên thành req.body
+// Chuyển dữ liệu JSON thành req.body
 app.use(express.json());
-
 
 // ==========================================
 // 2. API KIỂM TRA SERVER
@@ -33,50 +46,43 @@ app.use(express.json());
 // Khai báo API GET /api/health
 app.get("/api/health", (req, res) => {
 
-    // Trả về dữ liệu JSON cho Client
+    // Trả thông tin trạng thái Server
     res.json({
 
-        // Thông báo Server đang hoạt động
+        // Server đang hoạt động
         status: "ok",
 
-        // Lấy thời gian hiện tại theo chuẩn ISO
+        // Thời gian hiện tại theo chuẩn ISO
         time: new Date().toISOString()
+
     });
+
 });
 
-
 // ==========================================
-// 3. ROUTE QUẢN LÝ SẢN PHẨM
+// 3. ĐĂNG KÝ CÁC NHÓM ROUTE
 // ==========================================
 
-// Gắn nhóm Product Route vào đường dẫn chung
+// Đăng ký Route quản lý sản phẩm
 app.use("/api/products", productRoutes);
 
-
-// ==========================================
-// 4. ROUTE QUẢN LÝ DANH MỤC
-// BÀI TẬP VỀ NHÀ SỐ 2
-// ==========================================
-
-// Gắn Route danh mục vào ứng dụng Express
+// Đăng ký Route quản lý danh mục
 app.use("/api/categories", categoryRoutes);
 
+// Đăng ký Route quản lý đơn hàng
+app.use("/api/orders", orderRoutes);
 
 // ==========================================
-// 5. XỬ LÝ ĐƯỜNG DẪN KHÔNG TỒN TẠI
+// 4. XỬ LÝ LỖI
 // ==========================================
 
-// Middleware 404 phải được đặt sau tất cả Route
-app.use((req, res) => {
+// Xử lý đường dẫn không tồn tại
+// Phải đặt sau toàn bộ Route
+app.use(notFound);
 
-    // Trả về mã HTTP 404
-    res.status(404).json({
+// Xử lý lỗi tập trung
+// Phải đặt cuối cùng
+app.use(errorHandler);
 
-        // Hiển thị phương thức và URL không tồn tại
-        message: `Không tìm thấy ${req.method} ${req.originalUrl}`
-    });
-});
-
-
-// Xuất ứng dụng để server.js sử dụng
+// Xuất ứng dụng Express
 export default app;
