@@ -4,6 +4,9 @@ import * as Order from "../models/order.model.js";
 // Import lớp lỗi HTTP
 import { HttpError } from "../utils/HttpError.js";
 
+import { getPayOS } from "../config/payos.js";
+
+import * as Payment from "../models/payment.model.js";
 
 // ==========================================
 // 1. POST - TẠO ĐƠN HÀNG
@@ -14,6 +17,13 @@ export async function create(req, res) {
 
     // Lấy dữ liệu đặt hàng đã được kiểm tra
     const data = req.valid.body;
+
+    // Kiểm tra payOS đã được cấu hình chưa
+    if (data.paymentMethod === "payos") {
+
+        getPayOS();
+
+    }
 
     // Lấy ID tài khoản từ Middleware xác thực
     const userId = Number(req.user.id);
@@ -131,16 +141,45 @@ export async function getMine(req, res) {
 
 export async function updateStatus(req, res) {
 
-    // Lấy ID đơn hàng đã được kiểm tra
     const id = req.valid.params.id;
 
-    // Lấy trạng thái mới đã được kiểm tra
     const { status } = req.valid.body;
 
-    // Gọi Model cập nhật trạng thái bằng Transaction
-    const order = await Order.updateStatus(id, status);
+    // Lấy thông tin đơn hàng
+    const current = await Order.findById(id);
 
-    // Trả thông tin đơn hàng đã cập nhật
+    if (!current) {
+
+        throw new HttpError(
+            404,
+            "Không tìm thấy đơn hàng"
+        );
+
+    }
+
+    // Hủy đơn payOS chưa thanh toán
+    if (
+        status === "cancelled" &&
+        current.paymentMethod === "payos" &&
+        current.paymentStatus !== "paid" &&
+        current.status !== "cancelled"
+    ) {
+
+        const order = await Payment.cancelPayment(
+            id,
+            req.user
+        );
+
+        return res.status(200).json(order);
+
+    }
+
+    // Các trường hợp còn lại
+    const order = await Order.updateStatus(
+        id,
+        status
+    );
+
     return res.status(200).json(order);
 
 }

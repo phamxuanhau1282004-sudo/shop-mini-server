@@ -25,6 +25,12 @@ export const orderSchema = z.object({
         .min(5, "Địa chỉ quá ngắn")
         .max(255),
 
+    // Phương thức thanh toán
+    paymentMethod: z.enum([
+        "cod",
+        "payos"
+    ]).default("cod"),
+
     // Danh sách sản phẩm trong giỏ hàng
     items: z.array(
 

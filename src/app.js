@@ -45,6 +45,9 @@ import adminManagementRoutes
 // Import Route quản lý tài khoản
 import accountRoutes from "./routes/account.routes.js";
 
+// Import Route thanh toán
+import paymentRoutes from "./routes/payment.routes.js";
+
 // Import middleware xử lý lỗi
 import {
     errorHandler,
@@ -164,6 +167,9 @@ app.use("/api/account", accountRoutes);
 
 // Quản trị danh sách đơn hàng và khách hàng
 app.use("/api/admin", adminManagementRoutes);
+
+// Đăng ký các API thanh toán
+app.use("/api/payments", paymentRoutes);
 
 // ==========================================
 // 7. XỬ LÝ LỖI

@@ -4,6 +4,14 @@ import pool from "../config/db.js";
 // Import lớp lỗi HTTP
 import { HttpError } from "../utils/HttpError.js";
 
+// Import công cụ tạo mã thanh toán payOS
+import { randomInt } from "node:crypto";
+
+// Import hàm thêm email vào hàng đợi
+import {
+    enqueueOrderEmail
+} from "./email.model.js";
+
 
 // ==========================================
 // 1. TẠO ĐƠN HÀNG BẰNG TRANSACTION
@@ -14,17 +22,18 @@ export async function create({
     phone,
     address,
     items,
-    userId
+    userId,
+    paymentMethod = "cod"
 }) {
 
-    // LAB 8: Kiểm tra ID tài khoản đặt hàng
+    // Kiểm tra tài khoản đặt hàng
     if (!Number.isSafeInteger(userId) || userId <= 0) {
 
-        // Không cho tạo đơn hàng nếu chưa xác thực
         throw new HttpError(
             401,
             "Bạn cần đăng nhập"
         );
+
     }
 
     // Tạo Map để gộp số lượng theo ID sản phẩm
@@ -41,14 +50,14 @@ export async function create({
 
     }
 
-    // Sắp xếp theo ID để khóa sản phẩm cùng thứ tự
+    // Sắp xếp ID để khóa sản phẩm cùng thứ tự
     const mergedItems = [...quantities.entries()]
         .sort((a, b) => a[0] - b[0]);
 
     // Lấy một kết nối riêng từ Pool
     const conn = await pool.getConnection();
 
-    // Biến lưu ID đơn hàng sau khi tạo
+    // Biến lưu ID đơn hàng
     let orderId;
 
     try {
@@ -56,36 +65,41 @@ export async function create({
         // Bắt đầu Transaction
         await conn.beginTransaction();
 
-        // Khởi tạo tổng tiền đơn hàng
+        // Khởi tạo tổng tiền
         let total = 0;
 
-        // Mảng lưu các dòng sản phẩm đã kiểm tra
+        // Danh sách sản phẩm đã kiểm tra
         const lines = [];
 
-        // Duyệt từng sản phẩm sau khi gộp số lượng
+
+        // ==========================================
+        // 1.1. KIỂM TRA SẢN PHẨM VÀ TỒN KHO
+        // ==========================================
+
         for (const [productId, quantity] of mergedItems) {
 
-            // Truy vấn và khóa dòng sản phẩm trong MySQL
+            // Truy vấn và khóa dòng sản phẩm
             const [rows] = await conn.query(
 
-                // FOR UPDATE ngăn cập nhật tồn kho đồng thời
-                `SELECT id, name, price, stock
+                `SELECT
+                    id,
+                    name,
+                    price,
+                    stock
                  FROM products
                  WHERE id = ?
                  FOR UPDATE`,
 
-                // Truyền ID sản phẩm cần kiểm tra
                 [productId]
 
             );
 
-            // Lấy sản phẩm đầu tiên từ kết quả
+            // Lấy thông tin sản phẩm
             const product = rows[0];
 
-            // Kiểm tra sản phẩm có tồn tại không
+            // Kiểm tra sản phẩm tồn tại
             if (!product) {
 
-                // Ném lỗi HTTP 400
                 throw new HttpError(
                     400,
                     `Sản phẩm #${productId} không tồn tại`
@@ -93,10 +107,9 @@ export async function create({
 
             }
 
-            // Kiểm tra số lượng tồn kho có đủ không
+            // Kiểm tra số lượng tồn kho
             if (product.stock < quantity) {
 
-                // Ném lỗi HTTP 409 nếu không đủ tồn kho
                 throw new HttpError(
                     409,
                     `"${product.name}" chỉ còn ${product.stock} sản phẩm`
@@ -107,10 +120,9 @@ export async function create({
             // Tính tổng tiền từ giá thực tế trong CSDL
             total += product.price * quantity;
 
-            // Kiểm tra tổng tiền không vượt giới hạn INT UNSIGNED
+            // Kiểm tra giới hạn tổng tiền
             if (total > 4294967295) {
 
-                // Từ chối đơn hàng vượt giới hạn lưu trữ
                 throw new HttpError(
                     400,
                     "Tổng tiền đơn hàng vượt giới hạn"
@@ -118,52 +130,130 @@ export async function create({
 
             }
 
-            // Lưu thông tin sản phẩm và số lượng mua
+            // Lưu thông tin sản phẩm
             lines.push({
-
-                // Sao chép dữ liệu sản phẩm
                 ...product,
-
-                // Số lượng khách hàng đặt mua
                 quantity
-
             });
 
         }
 
-        // Thêm đơn hàng vào bảng orders
+
+        // ==========================================
+        // 1.2. TẠO ĐƠN HÀNG
+        // ==========================================
+
         const [result] = await conn.query(
 
-            // LAB 8: Đơn hàng gắn với ID người dùng
             `INSERT INTO orders (
                 user_id,
                 customer_name,
                 phone,
                 address,
-                total
-            ) VALUES (?, ?, ?, ?, ?)`,
+                total,
+                payment_method,
+                payment_status
+            ) VALUES (?, ?, ?, ?, ?, ?, 'unpaid')`,
 
-            // Truyền thông tin đơn hàng
             [
-                userId,        // ID tài khoản đã đăng nhập
-                customerName,  // Họ tên người nhận
-                phone,         // Số điện thoại
-                address,       // Địa chỉ giao hàng
-                total          // Tổng tiền đơn hàng
+                userId,
+                customerName,
+                phone,
+                address,
+                total,
+                paymentMethod
             ]
 
         );
 
-        // Lấy ID đơn hàng vừa được tạo
+        // Lấy ID đơn hàng vừa tạo
         orderId = result.insertId;
 
-        // Duyệt từng dòng sản phẩm trong đơn hàng
-        for (const line of lines) {
 
-            // Thêm chi tiết sản phẩm vào order_items
+        // ==========================================
+        // 1.3. TẠO GIAO DỊCH PAYOS
+        // ==========================================
+
+        // Chỉ tạo giao dịch khi khách chọn payOS
+        if (paymentMethod === "payos") {
+
+            // Kiểm tra số tiền thanh toán
+            if (total <= 0) {
+
+                throw new HttpError(
+                    400,
+                    "Số tiền thanh toán không hợp lệ"
+                );
+
+            }
+
+            // Tạo mã thanh toán ngẫu nhiên
+            const orderCode = randomInt(
+                100000000000,
+                999999999999
+            );
+
+            // Nội dung chuyển khoản
+            const transferCode = `PXH${orderCode}`;
+
+            // Thời gian thanh toán
+            const timeout = Number(
+                process.env.PAYOS_PAYMENT_TIMEOUT || 15
+            );
+
+            // Kiểm tra thời gian thanh toán
+            if (
+                !Number.isInteger(timeout) ||
+                timeout <= 0 ||
+                timeout > 60
+            ) {
+
+                throw new Error(
+                    "Thời gian thanh toán không hợp lệ"
+                );
+
+            }
+
+            // Tính thời điểm hết hạn thanh toán
+            const expiresAt =
+                Math.floor(Date.now() / 1000) +
+                timeout * 60;
+
+            // Tạo giao dịch trong cùng Transaction
             await conn.query(
 
-                // Câu SQL thêm chi tiết đơn hàng
+                `INSERT INTO payments (
+                    order_id,
+                    amount,
+                    transfer_code,
+                    payos_order_code,
+                    expires_at,
+                    status
+                ) VALUES (?, ?, ?, ?, ?, 'pending')`,
+
+                [
+                    orderId,
+                    total,
+                    transferCode,
+                    orderCode,
+                    expiresAt
+                ]
+
+            );
+
+        }
+
+
+        // ==========================================
+        // 1.4. TẠO CHI TIẾT ĐƠN HÀNG
+        // VÀ CẬP NHẬT TỒN KHO
+        // ==========================================
+
+        for (const line of lines) {
+
+            // Thêm chi tiết sản phẩm
+            await conn.query(
+
                 `INSERT INTO order_items (
                     order_id,
                     product_id,
@@ -171,50 +261,69 @@ export async function create({
                     unit_price
                 ) VALUES (?, ?, ?, ?)`,
 
-                // Truyền dữ liệu chi tiết
                 [
-                    orderId,        // ID đơn hàng
-                    line.id,        // ID sản phẩm
-                    line.quantity,  // Số lượng mua
-                    line.price      // Giá tại thời điểm mua
+                    orderId,
+                    line.id,
+                    line.quantity,
+                    line.price
                 ]
 
             );
 
-            // Trừ số lượng tồn kho của sản phẩm
+            // Trừ số lượng tồn kho
             await conn.query(
 
-                // Cập nhật tồn kho trong MySQL
                 `UPDATE products
                  SET stock = stock - ?
                  WHERE id = ?`,
 
-                // Truyền số lượng mua và ID sản phẩm
-                [line.quantity, line.id]
+                [
+                    line.quantity,
+                    line.id
+                ]
 
             );
 
         }
 
-        // Lưu toàn bộ thay đổi nếu không có lỗi
+
+        // ==========================================
+        // 1.5. TẠO EMAIL XÁC NHẬN ĐẶT HÀNG
+        // GIAI ĐOẠN 9 - EMAIL TỰ ĐỘNG
+        // ==========================================
+
+        // Thêm email vào hàng đợi sau khi
+        // toàn bộ chi tiết đơn hàng đã được tạo
+        await enqueueOrderEmail(
+            conn,
+            orderId,
+            "order_placed"
+        );
+
+
+        // ==========================================
+        // 1.6. HOÀN THÀNH TRANSACTION
+        // ==========================================
+
+        // Lưu toàn bộ thay đổi
         await conn.commit();
 
     } catch (err) {
 
-        // Hoàn tác toàn bộ thay đổi nếu có lỗi
+        // Hoàn tác nếu xảy ra lỗi
         await conn.rollback();
 
-        // Chuyển lỗi đến Middleware xử lý lỗi
+        // Chuyển lỗi đến Middleware
         throw err;
 
     } finally {
 
-        // Trả kết nối về Pool sau khi hoàn thành
+        // Trả kết nối về Pool
         conn.release();
 
     }
 
-    // Lấy thông tin đơn hàng sau khi Transaction kết thúc
+    // Lấy thông tin đơn hàng vừa tạo
     return findById(orderId);
 
 }
@@ -229,7 +338,6 @@ export async function findById(id) {
     // Truy vấn thông tin đơn hàng
     const [orders] = await pool.query(
 
-        // Lấy các trường và đổi tên sang camelCase
         `SELECT
             id,
             user_id AS userId,
@@ -238,11 +346,12 @@ export async function findById(id) {
             address,
             total,
             status,
+            payment_method AS paymentMethod,
+            payment_status AS paymentStatus,
             created_at AS createdAt
          FROM orders
          WHERE id = ?`,
 
-        // Truyền ID đơn hàng
         [id]
 
     );
@@ -250,18 +359,16 @@ export async function findById(id) {
     // Lấy đơn hàng đầu tiên
     const order = orders[0];
 
-    // Kiểm tra đơn hàng có tồn tại không
+    // Kiểm tra đơn hàng tồn tại
     if (!order) {
 
-        // Trả undefined nếu không tồn tại
         return undefined;
 
     }
 
-    // Truy vấn danh sách sản phẩm thuộc đơn hàng
+    // Truy vấn danh sách sản phẩm
     const [items] = await pool.query(
 
-        // Kết hợp order_items với products
         `SELECT
             oi.product_id AS productId,
             p.name,
@@ -271,20 +378,14 @@ export async function findById(id) {
          JOIN products p ON p.id = oi.product_id
          WHERE oi.order_id = ?`,
 
-        // Truyền ID đơn hàng
         [id]
 
     );
 
-    // Trả thông tin đơn hàng kèm danh sách sản phẩm
+    // Trả về đơn hàng và chi tiết sản phẩm
     return {
-
-        // Thông tin chung của đơn hàng
         ...order,
-
-        // Danh sách sản phẩm trong đơn hàng
         items
-
     };
 
 }
@@ -292,16 +393,16 @@ export async function findById(id) {
 
 // ==========================================
 // 3. LẤY DANH SÁCH TẤT CẢ ĐƠN HÀNG
-// KẾ THỪA BÀI TẬP VỀ NHÀ LAB 6
 // ==========================================
 
 export async function findAll({ status } = {}) {
 
-    // Mảng chứa tham số SQL
+    // Danh sách tham số SQL
     const params = [];
 
-    // Khởi tạo câu SQL lấy danh sách đơn hàng
+    // Câu truy vấn lấy đơn hàng
     let sql = `
+
         SELECT
             id,
             user_id AS userId,
@@ -310,17 +411,20 @@ export async function findAll({ status } = {}) {
             address,
             total,
             status,
+            payment_method AS paymentMethod,
+            payment_status AS paymentStatus,
             created_at AS createdAt
         FROM orders
+
     `;
 
     // Kiểm tra có lọc trạng thái không
     if (status) {
 
-        // Bổ sung điều kiện lọc trạng thái
+        // Bổ sung điều kiện lọc
         sql += " WHERE status = ?";
 
-        // Thêm trạng thái vào tham số
+        // Truyền tham số
         params.push(status);
 
     }
@@ -328,8 +432,11 @@ export async function findAll({ status } = {}) {
     // Sắp xếp đơn hàng mới nhất lên đầu
     sql += " ORDER BY id DESC";
 
-    // Thực hiện truy vấn MySQL
-    const [rows] = await pool.query(sql, params);
+    // Thực hiện truy vấn
+    const [rows] = await pool.query(
+        sql,
+        params
+    );
 
     // Trả danh sách đơn hàng
     return rows;
@@ -338,58 +445,53 @@ export async function findAll({ status } = {}) {
 
 
 // ==========================================
-// 4. LAB 8 - LẤY ĐƠN HÀNG CỦA NGƯỜI DÙNG
+// 4. LẤY ĐƠN HÀNG CỦA NGƯỜI DÙNG
 // ==========================================
 
 export async function findByUser(userId) {
 
-    // Truy vấn đơn hàng thuộc tài khoản hiện tại
+    // Chỉ lấy đơn hàng thuộc tài khoản hiện tại
     const [rows] = await pool.query(
 
-        // Chỉ lấy các đơn có user_id tương ứng
         `SELECT
             id,
             total,
             status,
+            payment_method AS paymentMethod,
+            payment_status AS paymentStatus,
             created_at AS createdAt
          FROM orders
          WHERE user_id = ?
          ORDER BY id DESC`,
 
-        // Truyền ID người dùng đã được xác thực
         [userId]
 
     );
 
-    // Trả về danh sách đơn hàng của người dùng
+    // Trả danh sách đơn hàng
     return rows;
 
 }
 
 
 // ==========================================
-// 5. CẬP NHẬT TRẠNG THÁI VÀ HOÀN LẠI TỒN KHO
-// KẾ THỪA BÀI TẬP VỀ NHÀ LAB 6
+// 5. CẬP NHẬT TRẠNG THÁI ĐƠN HÀNG
+// HỖ TRỢ COD, PAYOS VÀ EMAIL TỰ ĐỘNG
 // ==========================================
 
 export async function updateStatus(id, newStatus) {
 
-    // Khai báo quy tắc chuyển trạng thái
+    // Khai báo quy trình chuyển trạng thái
     const transitions = {
 
-        // Đơn chờ xác nhận có thể xác nhận hoặc hủy
         pending: ["confirmed", "cancelled"],
 
-        // Đơn đã xác nhận có thể giao hoặc hủy
         confirmed: ["shipping", "cancelled"],
 
-        // Đơn đang giao có thể hoàn thành
         shipping: ["done"],
 
-        // Đơn hoàn thành không được đổi trạng thái
         done: [],
 
-        // Đơn đã hủy không được kích hoạt lại
         cancelled: []
 
     };
@@ -402,16 +504,22 @@ export async function updateStatus(id, newStatus) {
         // Bắt đầu Transaction
         await conn.beginTransaction();
 
-        // Truy vấn và khóa dòng đơn hàng
+
+        // ==========================================
+        // 5.1. TRUY VẤN VÀ KHÓA ĐƠN HÀNG
+        // ==========================================
+
         const [rows] = await conn.query(
 
-            // FOR UPDATE ngăn hai Request cùng hủy đơn
-            `SELECT id, status
+            `SELECT
+                id,
+                status,
+                payment_method AS paymentMethod,
+                payment_status AS paymentStatus
              FROM orders
              WHERE id = ?
              FOR UPDATE`,
 
-            // Truyền ID đơn hàng
             [id]
 
         );
@@ -419,10 +527,9 @@ export async function updateStatus(id, newStatus) {
         // Lấy thông tin đơn hàng
         const order = rows[0];
 
-        // Kiểm tra đơn hàng có tồn tại không
+        // Kiểm tra đơn hàng tồn tại
         if (!order) {
 
-            // Ném lỗi HTTP 404
             throw new HttpError(
                 404,
                 "Không tìm thấy đơn hàng"
@@ -430,16 +537,20 @@ export async function updateStatus(id, newStatus) {
 
         }
 
-        // Kiểm tra trạng thái mới khác trạng thái hiện tại
+        // Chỉ xử lý khi trạng thái thay đổi
         if (order.status !== newStatus) {
 
-            // Lấy danh sách trạng thái được chuyển đến
-            const allowed = transitions[order.status] || [];
 
-            // Kiểm tra quy trình chuyển trạng thái
+            // ==========================================
+            // 5.2. KIỂM TRA CHUYỂN TRẠNG THÁI
+            // ==========================================
+
+            const allowed =
+                transitions[order.status] || [];
+
+            // Kiểm tra trạng thái được phép chuyển
             if (!allowed.includes(newStatus)) {
 
-                // Từ chối chuyển trạng thái sai nghiệp vụ
                 throw new HttpError(
                     409,
                     "Không thể chuyển trạng thái đơn hàng"
@@ -447,13 +558,51 @@ export async function updateStatus(id, newStatus) {
 
             }
 
-            // Kiểm tra có phải đang hủy đơn không
+
+            // ==========================================
+            // 5.3. KIỂM TRA THANH TOÁN PAYOS
+            // ==========================================
+
+            // Không được xác nhận hoặc giao hàng
+            // nếu đơn payOS chưa thanh toán
+            if (
+                order.paymentMethod === "payos" &&
+                order.paymentStatus !== "paid" &&
+                newStatus !== "cancelled"
+            ) {
+
+                throw new HttpError(
+                    409,
+                    "Đơn hàng chưa hoàn tất thanh toán"
+                );
+
+            }
+
+            // Đơn payOS chưa thanh toán cần hủy
+            // thông qua quy trình Payment Model
+            if (
+                order.paymentMethod === "payos" &&
+                order.paymentStatus !== "paid" &&
+                newStatus === "cancelled"
+            ) {
+
+                throw new HttpError(
+                    409,
+                    "Cần xử lý giao dịch payOS trước khi hủy đơn"
+                );
+
+            }
+
+
+            // ==========================================
+            // 5.4. HOÀN LẠI TỒN KHO KHI HỦY ĐƠN
+            // ==========================================
+
             if (newStatus === "cancelled") {
 
-                // Truy vấn sản phẩm và tổng số lượng cần hoàn
+                // Lấy danh sách sản phẩm cần hoàn kho
                 const [items] = await conn.query(
 
-                    // Gộp số lượng nếu sản phẩm có nhiều dòng
                     `SELECT
                         product_id AS productId,
                         SUM(quantity) AS quantity
@@ -462,23 +611,20 @@ export async function updateStatus(id, newStatus) {
                      GROUP BY product_id
                      ORDER BY product_id`,
 
-                    // Truyền ID đơn hàng
                     [id]
 
                 );
 
-                // Duyệt các sản phẩm trong đơn bị hủy
+                // Duyệt từng sản phẩm
                 for (const item of items) {
 
                     // Cộng lại số lượng tồn kho
                     await conn.query(
 
-                        // Câu SQL hoàn lại tồn kho
                         `UPDATE products
                          SET stock = stock + ?
                          WHERE id = ?`,
 
-                        // Truyền số lượng và ID sản phẩm
                         [
                             Number(item.quantity),
                             item.productId
@@ -490,30 +636,106 @@ export async function updateStatus(id, newStatus) {
 
             }
 
-            // Cập nhật trạng thái mới cho đơn hàng
+
+            // ==========================================
+            // 5.5. XÁC ĐỊNH TRẠNG THÁI THANH TOÁN
+            // ==========================================
+
+            // Giữ trạng thái thanh toán hiện tại
+            let paymentStatus = order.paymentStatus;
+
+            // Đơn COD hoàn thành
+            // ghi nhận đã thu tiền
+            if (
+                order.paymentMethod === "cod" &&
+                newStatus === "done"
+            ) {
+
+                paymentStatus = "paid";
+
+            }
+
+            // Đơn đã thanh toán nhưng bị hủy
+            // chuyển thành cần hoàn tiền
+            if (
+                newStatus === "cancelled" &&
+                order.paymentStatus === "paid"
+            ) {
+
+                paymentStatus = "refund_required";
+
+            }
+
+
+            // ==========================================
+            // 5.6. CẬP NHẬT TRẠNG THÁI ĐƠN HÀNG
+            // ==========================================
+
             await conn.query(
 
-                // Câu SQL cập nhật trạng thái
                 `UPDATE orders
-                 SET status = ?
+                 SET
+                    status = ?,
+                    payment_status = ?
                  WHERE id = ?`,
 
-                // Truyền trạng thái và ID đơn hàng
-                [newStatus, id]
+                [
+                    newStatus,
+                    paymentStatus,
+                    id
+                ]
 
             );
 
+
+            // ==========================================
+            // 5.7. TẠO EMAIL THÔNG BÁO TRẠNG THÁI
+            // GIAI ĐOẠN 9 - EMAIL TỰ ĐỘNG
+            // ==========================================
+
+            // Khai báo sự kiện email tương ứng
+            const emailEvents = {
+
+                confirmed: "order_confirmed",
+
+                shipping: "order_shipping",
+
+                done: "order_done",
+
+                cancelled: "order_cancelled"
+
+            };
+
+            // Lấy loại email tương ứng trạng thái mới
+            const eventType = emailEvents[newStatus];
+
+            // Thêm email vào hàng đợi
+            if (eventType) {
+
+                await enqueueOrderEmail(
+                    conn,
+                    id,
+                    eventType
+                );
+
+            }
+
         }
+
+
+        // ==========================================
+        // 5.8. HOÀN THÀNH TRANSACTION
+        // ==========================================
 
         // Lưu toàn bộ thay đổi
         await conn.commit();
 
     } catch (err) {
 
-        // Hoàn tác nếu bất kỳ thao tác nào thất bại
+        // Hoàn tác nếu xảy ra lỗi
         await conn.rollback();
 
-        // Chuyển lỗi cho Middleware xử lý
+        // Chuyển lỗi đến Middleware
         throw err;
 
     } finally {
@@ -523,7 +745,7 @@ export async function updateStatus(id, newStatus) {
 
     }
 
-    // Trả thông tin đơn hàng sau khi cập nhật
+    // Trả thông tin đơn hàng mới nhất
     return findById(id);
 
 }
