@@ -42,6 +42,9 @@ import adminCategoryRoutes
 import adminManagementRoutes
     from "./routes/admin-management.routes.js";
 
+// Import Route quản lý tài khoản
+import accountRoutes from "./routes/account.routes.js";
+
 // Import middleware xử lý lỗi
 import {
     errorHandler,
@@ -155,6 +158,9 @@ app.use(
     "/api/admin/categories",
     adminCategoryRoutes
 );
+
+// Đăng ký Route tài khoản
+app.use("/api/account", accountRoutes);
 
 // Quản trị danh sách đơn hàng và khách hàng
 app.use("/api/admin", adminManagementRoutes);
