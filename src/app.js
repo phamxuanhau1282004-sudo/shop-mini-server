@@ -22,6 +22,10 @@ import categoryRoutes from "./routes/category.routes.js";
 // Import nhóm Route đơn hàng
 import orderRoutes from "./routes/order.routes.js";
 
+// Import Route Dashboard
+import dashboardRoutes
+    from "./routes/dashboard.routes.js";
+
 // Import các Middleware xử lý lỗi
 import {
     errorHandler,
@@ -125,6 +129,8 @@ app.use("/api/categories", categoryRoutes);
 // Các API đơn hàng yêu cầu đăng nhập
 app.use("/api/orders", orderRoutes);
 
+// Route thống kê quản trị
+app.use("/api/dashboard", dashboardRoutes);
 
 // ==========================================
 // 6. XỬ LÝ LỖI
