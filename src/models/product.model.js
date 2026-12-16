@@ -49,7 +49,9 @@ export async function findAll({
     categoryId,
     sort = "newest",
     page = 1,
-    limit = 12
+    limit = 12,
+    // Mặc định hiển thị cả sản phẩm hết hàng
+    inStockOnly = false
 }) {
 
     // Mảng chứa các điều kiện WHERE
@@ -79,7 +81,13 @@ export async function findAll({
         params.push(categoryId);
 
     }
+    // Kiểm tra người dùng chỉ muốn xem sản phẩm còn hàng
+    if (inStockOnly) {
 
+        // Chỉ lấy sản phẩm có tồn kho lớn hơn 0
+        where.push("p.stock > 0");
+
+    }
     // Ghép các điều kiện bằng AND
     const whereSql = where.length
         ? `WHERE ${where.join(" AND ")}`

@@ -84,8 +84,12 @@ export const productQuerySchema = z.object({
         .int()
         .min(1)
         .max(50)
-        .default(12)
+        .default(12),
 
+    // Kiểm tra tham số lọc sản phẩm còn hàng
+     inStockOnly: z.enum(["true", "false"])
+        .optional()
+        .transform((value) => value === "true")
 });
 
 // ==========================================

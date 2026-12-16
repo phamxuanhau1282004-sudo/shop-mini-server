@@ -113,7 +113,7 @@ POST {{api}}/orders
 Content-Type: application/json
 
 {
-    "customerName": "Nguyễn Văn A",
+    "customerName": "Pham Xuan Hau",
     "phone": "0901234567",
     "address": "123 Đường ABC, Bình Dương",
     "items": [
@@ -234,7 +234,7 @@ GET {{api}}/products/1
 
 ### 30. HỦY ĐƠN HÀNG VÀ HOÀN LẠI TỒN KHO
 # Mong đợi HTTP 200 và status cancelled
-PATCH {{api}}/orders/1/status
+PATCH {{api}}/orders/2/status
 Content-Type: application/json
 
 {

@@ -34,7 +34,15 @@ const app = express();
 // ==========================================
 
 // Cho phép Frontend gọi API khác origin
-app.use(cors());
+//app.use(cors());
+
+// Chỉ cho phép Frontend ShopMini gọi API qua trình duyệt
+app.use(cors({
+
+    // Lấy địa chỉ Frontend từ file .env
+    origin: process.env.CLIENT_URL || "http://localhost:5173"
+
+}));
 
 // Chuyển dữ liệu JSON thành req.body
 app.use(express.json());
