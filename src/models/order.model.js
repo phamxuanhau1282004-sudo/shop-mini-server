@@ -1,9 +1,9 @@
-
 // Import Pool kết nối MySQL
 import pool from "../config/db.js";
 
 // Import lớp lỗi HTTP
 import { HttpError } from "../utils/HttpError.js";
+
 
 // ==========================================
 // 1. TẠO ĐƠN HÀNG BẰNG TRANSACTION
@@ -14,8 +14,18 @@ export async function create({
     phone,
     address,
     items,
-    userId = null
+    userId
 }) {
+
+    // LAB 8: Kiểm tra ID tài khoản đặt hàng
+    if (!Number.isSafeInteger(userId) || userId <= 0) {
+
+        // Không cho tạo đơn hàng nếu chưa xác thực
+        throw new HttpError(
+            401,
+            "Bạn cần đăng nhập"
+        );
+    }
 
     // Tạo Map để gộp số lượng theo ID sản phẩm
     const quantities = new Map();
@@ -97,7 +107,7 @@ export async function create({
             // Tính tổng tiền từ giá thực tế trong CSDL
             total += product.price * quantity;
 
-            // Kiểm tra tổng tiền không vượt kiểu INT UNSIGNED
+            // Kiểm tra tổng tiền không vượt giới hạn INT UNSIGNED
             if (total > 4294967295) {
 
                 // Từ chối đơn hàng vượt giới hạn lưu trữ
@@ -124,7 +134,7 @@ export async function create({
         // Thêm đơn hàng vào bảng orders
         const [result] = await conn.query(
 
-            // Câu SQL tạo đơn hàng
+            // LAB 8: Đơn hàng gắn với ID người dùng
             `INSERT INTO orders (
                 user_id,
                 customer_name,
@@ -135,11 +145,11 @@ export async function create({
 
             // Truyền thông tin đơn hàng
             [
-                userId,       // ID tài khoản, mặc định null
-                customerName, // Họ tên khách hàng
-                phone,        // Số điện thoại
-                address,      // Địa chỉ giao hàng
-                total         // Tổng tiền đơn hàng
+                userId,        // ID tài khoản đã đăng nhập
+                customerName,  // Họ tên người nhận
+                phone,         // Số điện thoại
+                address,       // Địa chỉ giao hàng
+                total          // Tổng tiền đơn hàng
             ]
 
         );
@@ -163,10 +173,10 @@ export async function create({
 
                 // Truyền dữ liệu chi tiết
                 [
-                    orderId,       // ID đơn hàng
-                    line.id,       // ID sản phẩm
-                    line.quantity, // Số lượng mua
-                    line.price     // Giá tại thời điểm mua
+                    orderId,        // ID đơn hàng
+                    line.id,        // ID sản phẩm
+                    line.quantity,  // Số lượng mua
+                    line.price      // Giá tại thời điểm mua
                 ]
 
             );
@@ -191,7 +201,7 @@ export async function create({
 
     } catch (err) {
 
-        // Hoàn tác tất cả thay đổi nếu có lỗi
+        // Hoàn tác toàn bộ thay đổi nếu có lỗi
         await conn.rollback();
 
         // Chuyển lỗi đến Middleware xử lý lỗi
@@ -208,6 +218,7 @@ export async function create({
     return findById(orderId);
 
 }
+
 
 // ==========================================
 // 2. LẤY CHI TIẾT ĐƠN HÀNG THEO ID
@@ -279,7 +290,11 @@ export async function findById(id) {
 }
 
 
-// Khai báo hàm lấy danh sách đơn hàng
+// ==========================================
+// 3. LẤY DANH SÁCH TẤT CẢ ĐƠN HÀNG
+// KẾ THỪA BÀI TẬP VỀ NHÀ LAB 6
+// ==========================================
+
 export async function findAll({ status } = {}) {
 
     // Mảng chứa tham số SQL
@@ -321,8 +336,40 @@ export async function findAll({ status } = {}) {
 
 }
 
+
 // ==========================================
-// CẬP NHẬT TRẠNG THÁI VÀ HOÀN LẠI TỒN KHO
+// 4. LAB 8 - LẤY ĐƠN HÀNG CỦA NGƯỜI DÙNG
+// ==========================================
+
+export async function findByUser(userId) {
+
+    // Truy vấn đơn hàng thuộc tài khoản hiện tại
+    const [rows] = await pool.query(
+
+        // Chỉ lấy các đơn có user_id tương ứng
+        `SELECT
+            id,
+            total,
+            status,
+            created_at AS createdAt
+         FROM orders
+         WHERE user_id = ?
+         ORDER BY id DESC`,
+
+        // Truyền ID người dùng đã được xác thực
+        [userId]
+
+    );
+
+    // Trả về danh sách đơn hàng của người dùng
+    return rows;
+
+}
+
+
+// ==========================================
+// 5. CẬP NHẬT TRẠNG THÁI VÀ HOÀN LẠI TỒN KHO
+// KẾ THỪA BÀI TẬP VỀ NHÀ LAB 6
 // ==========================================
 
 export async function updateStatus(id, newStatus) {

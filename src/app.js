@@ -1,4 +1,3 @@
-
 // Import thư viện Express
 import express from "express";
 
@@ -7,6 +6,12 @@ import cors from "cors";
 
 // Import Zod để cấu hình ngôn ngữ lỗi
 import { z } from "zod";
+
+// Import middleware bảo mật HTTP
+import helmet from "helmet";
+
+// Import nhóm Route tài khoản
+import authRoutes from "./routes/auth.routes.js";
 
 // Import nhóm Route sản phẩm
 import productRoutes from "./routes/product.routes.js";
@@ -23,20 +28,45 @@ import {
     notFound
 } from "./middlewares/errorHandler.js";
 
+
+// ==========================================
+// 1. KIỂM TRA BIẾN MÔI TRƯỜNG
+// LAB 8 - KIỂM TRA JWT_SECRET
+// ==========================================
+
+// Kiểm tra JWT_SECRET có tồn tại và đủ độ dài không
+if (
+    !process.env.JWT_SECRET ||
+    process.env.JWT_SECRET.length < 32
+) {
+
+    // Dừng Server nếu JWT_SECRET không hợp lệ
+    throw new Error(
+        "Thiếu JWT_SECRET trong .env (cần ít nhất 32 ký tự)"
+    );
+
+}
+
+
+// ==========================================
+// 2. KHỞI TẠO ỨNG DỤNG
+// ==========================================
+
 // Cấu hình thông báo lỗi Zod bằng tiếng Việt
 z.config(z.locales.vi());
 
 // Khởi tạo ứng dụng Express
 const app = express();
 
+
 // ==========================================
-// 1. CẤU HÌNH MIDDLEWARE
+// 3. CẤU HÌNH MIDDLEWARE
 // ==========================================
 
-// Cho phép Frontend gọi API khác origin
-//app.use(cors());
+// LAB 8: Bổ sung các HTTP Header bảo mật
+app.use(helmet());
 
-// Chỉ cho phép Frontend ShopMini gọi API qua trình duyệt
+// LAB 7: Cấu hình CORS cho Frontend ShopMini
 app.use(cors({
 
     // Lấy địa chỉ Frontend từ file .env
@@ -44,11 +74,18 @@ app.use(cors({
 
 }));
 
-// Chuyển dữ liệu JSON thành req.body
-app.use(express.json());
+// LAB 8: Chuyển JSON thành req.body
+// Giới hạn kích thước Body tối đa 100 KB
+app.use(express.json({
+
+    // Từ chối Body vượt quá giới hạn
+    limit: "100kb"
+
+}));
+
 
 // ==========================================
-// 2. API KIỂM TRA SERVER
+// 4. API KIỂM TRA SERVER
 // ==========================================
 
 // Khai báo API GET /api/health
@@ -67,21 +104,30 @@ app.get("/api/health", (req, res) => {
 
 });
 
+
 // ==========================================
-// 3. ĐĂNG KÝ CÁC NHÓM ROUTE
+// 5. ĐĂNG KÝ CÁC NHÓM ROUTE
 // ==========================================
 
+// LAB 8: Đăng ký Route quản lý tài khoản
+// Bao gồm đăng ký, đăng nhập và thông tin tài khoản
+app.use("/api/auth", authRoutes);
+
 // Đăng ký Route quản lý sản phẩm
+// POST, PUT và DELETE yêu cầu quyền Admin
 app.use("/api/products", productRoutes);
 
 // Đăng ký Route quản lý danh mục
+// Cho phép xem danh mục mà không cần đăng nhập
 app.use("/api/categories", categoryRoutes);
 
 // Đăng ký Route quản lý đơn hàng
+// Các API đơn hàng yêu cầu đăng nhập
 app.use("/api/orders", orderRoutes);
 
+
 // ==========================================
-// 4. XỬ LÝ LỖI
+// 6. XỬ LÝ LỖI
 // ==========================================
 
 // Xử lý đường dẫn không tồn tại
@@ -92,5 +138,6 @@ app.use(notFound);
 // Phải đặt cuối cùng
 app.use(errorHandler);
 
-// Xuất ứng dụng Express
+
+// Xuất ứng dụng Express để server.js sử dụng
 export default app;
