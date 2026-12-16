@@ -6,3 +6,5 @@ node_modules/
 
 # Không đưa file nhật ký lỗi lên GitHub
 *.log
+
+uploads/

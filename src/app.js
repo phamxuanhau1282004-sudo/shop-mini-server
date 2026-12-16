@@ -4,146 +4,164 @@ import express from "express";
 // Import thư viện CORS
 import cors from "cors";
 
-// Import Zod để cấu hình ngôn ngữ lỗi
-import { z } from "zod";
-
 // Import middleware bảo mật HTTP
 import helmet from "helmet";
 
-// Import nhóm Route tài khoản
-import authRoutes from "./routes/auth.routes.js";
+// Import Zod
+import { z } from "zod";
 
-// Import nhóm Route sản phẩm
+// Import công cụ xử lý đường dẫn
+import { fileURLToPath } from "node:url";
+
+// ==========================================
+// 1. IMPORT CÁC ROUTE
+// ==========================================
+
+// Route sản phẩm
 import productRoutes from "./routes/product.routes.js";
 
-// Import nhóm Route danh mục
+// Route danh mục công khai
 import categoryRoutes from "./routes/category.routes.js";
 
-// Import nhóm Route đơn hàng
+// Route đơn hàng
 import orderRoutes from "./routes/order.routes.js";
 
-// Import Route Dashboard
-import dashboardRoutes
-    from "./routes/dashboard.routes.js";
+// Route tài khoản
+import authRoutes from "./routes/auth.routes.js";
 
-// Import các Middleware xử lý lỗi
+// Route Dashboard quản trị
+import dashboardRoutes from "./routes/dashboard.routes.js";
+
+// Route tải hình ảnh
+import uploadRoutes from "./routes/upload.routes.js";
+
+// Route quản trị danh mục
+import adminCategoryRoutes
+    from "./routes/admin-category.routes.js";
+
+// Import middleware xử lý lỗi
 import {
     errorHandler,
     notFound
 } from "./middlewares/errorHandler.js";
 
-
-// ==========================================
-// 1. KIỂM TRA BIẾN MÔI TRƯỜNG
-// LAB 8 - KIỂM TRA JWT_SECRET
-// ==========================================
-
-// Kiểm tra JWT_SECRET có tồn tại và đủ độ dài không
-if (
-    !process.env.JWT_SECRET ||
-    process.env.JWT_SECRET.length < 32
-) {
-
-    // Dừng Server nếu JWT_SECRET không hợp lệ
-    throw new Error(
-        "Thiếu JWT_SECRET trong .env (cần ít nhất 32 ký tự)"
-    );
-
-}
-
-
 // ==========================================
 // 2. KHỞI TẠO ỨNG DỤNG
 // ==========================================
 
-// Cấu hình thông báo lỗi Zod bằng tiếng Việt
+// Cấu hình thông báo lỗi Zod tiếng Việt
 z.config(z.locales.vi());
 
-// Khởi tạo ứng dụng Express
+// Khởi tạo Express trước khi sử dụng app.use()
 const app = express();
 
+// Kiểm tra JWT_SECRET
+if (
+    !process.env.JWT_SECRET ||
+    process.env.JWT_SECRET.length < 32
+) {
+    throw new Error(
+        "Thiếu JWT_SECRET trong .env hoặc khóa quá ngắn"
+    );
+}
 
 // ==========================================
 // 3. CẤU HÌNH MIDDLEWARE
 // ==========================================
 
-// LAB 8: Bổ sung các HTTP Header bảo mật
+// Middleware bảo mật HTTP
 app.use(helmet());
 
-// LAB 7: Cấu hình CORS cho Frontend ShopMini
+// Cho phép Frontend gọi API
 app.use(cors({
-
-    // Lấy địa chỉ Frontend từ file .env
-    origin: process.env.CLIENT_URL || "http://localhost:5173"
-
+    origin:
+        process.env.CLIENT_URL ||
+        "http://localhost:5173"
 }));
 
-// LAB 8: Chuyển JSON thành req.body
-// Giới hạn kích thước Body tối đa 100 KB
+// ==========================================
+// 4. CẤU HÌNH HIỂN THỊ HÌNH ẢNH
+// ==========================================
+
+// Đường dẫn thư mục uploads
+const uploadDir = fileURLToPath(
+    new URL("../uploads/", import.meta.url)
+);
+
+// Cho phép truy cập ảnh đã tải lên
+app.use(
+    "/uploads",
+
+    // Cho phép Frontend hiển thị ảnh khác origin
+    (req, res, next) => {
+
+        res.setHeader(
+            "Cross-Origin-Resource-Policy",
+            "cross-origin"
+        );
+
+        next();
+    },
+
+    // Phục vụ hình ảnh tĩnh
+    express.static(uploadDir)
+);
+
+// Chuyển dữ liệu JSON thành req.body
 app.use(express.json({
-
-    // Từ chối Body vượt quá giới hạn
     limit: "100kb"
-
 }));
 
-
 // ==========================================
-// 4. API KIỂM TRA SERVER
+// 5. API KIỂM TRA SERVER
 // ==========================================
 
-// Khai báo API GET /api/health
 app.get("/api/health", (req, res) => {
 
-    // Trả thông tin trạng thái Server
     res.json({
-
-        // Server đang hoạt động
         status: "ok",
-
-        // Thời gian hiện tại theo chuẩn ISO
         time: new Date().toISOString()
-
     });
 
 });
 
-
 // ==========================================
-// 5. ĐĂNG KÝ CÁC NHÓM ROUTE
+// 6. ĐĂNG KÝ CÁC NHÓM ROUTE
 // ==========================================
 
-// LAB 8: Đăng ký Route quản lý tài khoản
-// Bao gồm đăng ký, đăng nhập và thông tin tài khoản
+// API tài khoản
 app.use("/api/auth", authRoutes);
 
-// Đăng ký Route quản lý sản phẩm
-// POST, PUT và DELETE yêu cầu quyền Admin
+// API sản phẩm
 app.use("/api/products", productRoutes);
 
-// Đăng ký Route quản lý danh mục
-// Cho phép xem danh mục mà không cần đăng nhập
+// API danh mục công khai
 app.use("/api/categories", categoryRoutes);
 
-// Đăng ký Route quản lý đơn hàng
-// Các API đơn hàng yêu cầu đăng nhập
+// API đơn hàng
 app.use("/api/orders", orderRoutes);
 
-// Route thống kê quản trị
+// API Dashboard quản trị
 app.use("/api/dashboard", dashboardRoutes);
 
+// API tải hình ảnh
+app.use("/api/uploads", uploadRoutes);
+
+// API quản lý danh mục
+app.use(
+    "/api/admin/categories",
+    adminCategoryRoutes
+);
+
 // ==========================================
-// 6. XỬ LÝ LỖI
+// 7. XỬ LÝ LỖI
 // ==========================================
 
 // Xử lý đường dẫn không tồn tại
-// Phải đặt sau toàn bộ Route
 app.use(notFound);
 
-// Xử lý lỗi tập trung
-// Phải đặt cuối cùng
+// Middleware xử lý lỗi tập trung
 app.use(errorHandler);
 
-
-// Xuất ứng dụng Express để server.js sử dụng
+// Xuất ứng dụng Express
 export default app;
