@@ -1,12 +1,13 @@
-
-// Import Pool kết nối MySQL
+// Import Pool MySQL
 import pool from "../config/db.js";
 
+// Import thư viện lọc HTML
+import sanitizeHtml from "sanitize-html";
+
 // ==========================================
-// 1. CÂU TRUY VẤN SẢN PHẨM DÙNG CHUNG
+// 1. CÂU TRUY VẤN SẢN PHẨM
 // ==========================================
 
-// Khai báo câu SQL lấy thông tin sản phẩm và danh mục
 const SELECT_PRODUCT = `
     SELECT
         p.id,
@@ -18,258 +19,410 @@ const SELECT_PRODUCT = `
         p.category_id AS categoryId,
         c.name AS category
     FROM products p
-    JOIN categories c ON c.id = p.category_id
+    JOIN categories c
+        ON c.id = p.category_id
 `;
 
 // ==========================================
-// 2. CẤU HÌNH SẮP XẾP
+// 2. CÁC KIỂU SẮP XẾP
 // ==========================================
 
-// Danh sách các kiểu sắp xếp được phép
 const ORDER_BY = {
 
-    // Sản phẩm mới nhất theo ID giảm dần
     newest: "p.id DESC",
 
-    // Giá từ thấp đến cao
+    oldest: "p.id ASC",
+
+    name_asc:
+        "p.name COLLATE utf8mb4_vietnamese_ci ASC, p.id ASC",
+
+    name_desc:
+        "p.name COLLATE utf8mb4_vietnamese_ci DESC, p.id ASC",
+
     price_asc: "p.price ASC, p.id ASC",
 
-    // Giá từ cao đến thấp
-    price_desc: "p.price DESC, p.id ASC"
+    price_desc: "p.price DESC, p.id ASC",
+
+    stock_asc: "p.stock ASC, p.id ASC",
+
+    stock_desc: "p.stock DESC, p.id ASC"
 
 };
 
 // ==========================================
-// 3. LẤY DANH SÁCH SẢN PHẨM
+// 3. LỌC HTML MÔ TẢ SẢN PHẨM
 // ==========================================
 
-// Nhận các tham số tìm kiếm, lọc và phân trang
+function cleanDescription(description) {
+
+    return sanitizeHtml(description || "", {
+
+        // Chỉ giữ các thẻ HTML cần thiết
+        allowedTags: [
+            "p", "br",
+            "h1", "h2", "h3", "h4",
+            "strong", "b",
+            "em", "i", "u",
+            "ul", "ol", "li",
+            "blockquote", "a"
+        ],
+
+        // Thuộc tính HTML được phép
+        allowedAttributes: {
+            a: ["href", "title"],
+            ol: ["start"]
+        },
+
+        // Giao thức liên kết được phép
+        allowedSchemes: [
+            "http",
+            "https",
+            "mailto"
+        ],
+
+        allowProtocolRelative: false,
+
+        nonTextTags: [
+            "script",
+            "style",
+            "textarea",
+            "option",
+            "xmp",
+            "iframe"
+        ]
+    });
+}
+
+// ==========================================
+// 4. LẤY DANH SÁCH SẢN PHẨM
+// ==========================================
+
 export async function findAll({
+
     keyword,
     categoryId,
     sort = "newest",
     page = 1,
     limit = 12,
-    // Mặc định hiển thị cả sản phẩm hết hàng
+    stockStatus = "all",
     inStockOnly = false
+
 }) {
 
-    // Mảng chứa các điều kiện WHERE
     const where = [];
-
-    // Mảng chứa các giá trị truyền vào SQL
     const params = [];
 
-    // Kiểm tra có từ khóa tìm kiếm không
+    // Tìm kiếm không dấu
     if (keyword) {
 
-        // Thêm điều kiện tìm kiếm theo tên
-        where.push("p.name LIKE ?");
+        const normalized = keyword
+            .toLowerCase()
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .replace(/đ/g, "d")
+            .replace(/[!%_]/g, (char) => `!${char}`);
 
-        // Tìm từ khóa xuất hiện ở bất kỳ vị trí nào
-        params.push(`%${keyword}%`);
+        where.push(`
+            REPLACE(
+                REPLACE(p.name, 'đ', 'd'),
+                'Đ', 'D'
+            )
+            COLLATE utf8mb4_unicode_ci
+            LIKE ? ESCAPE '!'
+        `);
 
+        params.push(`%${normalized}%`);
     }
 
-    // Kiểm tra có lọc danh mục không
+    // Lọc theo danh mục
     if (categoryId) {
-
-        // Thêm điều kiện lọc theo ID danh mục
         where.push("p.category_id = ?");
-
-        // Thêm ID danh mục vào tham số SQL
         params.push(categoryId);
-
     }
-    // Kiểm tra người dùng chỉ muốn xem sản phẩm còn hàng
-    if (inStockOnly) {
 
-        // Chỉ lấy sản phẩm có tồn kho lớn hơn 0
+    // Lọc sản phẩm còn hàng
+    if (
+        stockStatus === "in_stock" ||
+        inStockOnly
+    ) {
         where.push("p.stock > 0");
-
     }
-    // Ghép các điều kiện bằng AND
+
+    // Lọc sản phẩm sắp hết hàng
+    if (stockStatus === "low_stock") {
+        where.push("p.stock BETWEEN 1 AND 5");
+    }
+
+    // Lọc sản phẩm hết hàng
+    if (stockStatus === "out_of_stock") {
+        where.push("p.stock = 0");
+    }
+
+    // Tạo điều kiện WHERE
     const whereSql = where.length
         ? `WHERE ${where.join(" AND ")}`
         : "";
 
-    // Tính số dòng cần bỏ qua khi phân trang
+    // Tính offset phân trang
     const offset = (page - 1) * limit;
 
-    // Lấy kiểu sắp xếp từ danh sách cho phép
-    const orderBy = ORDER_BY[sort] || ORDER_BY.newest;
+    // Chỉ sử dụng kiểu sắp xếp cho phép
+    const orderBy = Object.hasOwn(ORDER_BY, sort)
+        ? ORDER_BY[sort]
+        : ORDER_BY.newest;
 
-    // Truy vấn danh sách sản phẩm của trang hiện tại
+    // Truy vấn danh sách sản phẩm
     const [items] = await pool.query(
-
-        // Câu truy vấn có tìm kiếm, lọc, sắp xếp, phân trang
         `${SELECT_PRODUCT}
          ${whereSql}
          ORDER BY ${orderBy}
          LIMIT ? OFFSET ?`,
-
-        // Truyền các tham số theo thứ tự dấu hỏi
         [...params, limit, offset]
-
     );
 
-    // Đếm tổng số sản phẩm thỏa mãn bộ lọc
+    // Đếm tổng số sản phẩm
     const [[{ total }]] = await pool.query(
-
-        // Câu truy vấn đếm số dòng
         `SELECT COUNT(*) AS total
          FROM products p
          ${whereSql}`,
-
-        // Truyền các tham số điều kiện
         params
-
     );
 
-    // Trả kết quả phân trang
     return {
-
-        // Danh sách sản phẩm của trang hiện tại
         items,
-
-        // Tổng số sản phẩm thỏa mãn điều kiện
-        total,
-
-        // Trang hiện tại
+        total: Number(total),
         page,
-
-        // Tổng số trang, tối thiểu bằng 1
         totalPages: Math.max(
             1,
-            Math.ceil(total / limit)
+            Math.ceil(Number(total) / limit)
         )
-
     };
-
 }
 
 // ==========================================
-// 4. TÌM SẢN PHẨM THEO ID
+// 5. LẤY CHI TIẾT SẢN PHẨM
 // ==========================================
 
 export async function findById(id) {
 
-    // Truy vấn sản phẩm theo khóa chính
+    // Lấy thông tin sản phẩm
     const [rows] = await pool.query(
-
-        // Thêm điều kiện tìm kiếm ID
-        `${SELECT_PRODUCT} WHERE p.id = ?`,
-
-        // Truyền ID vào dấu hỏi
+        `${SELECT_PRODUCT}
+         WHERE p.id = ?`,
         [id]
-
     );
 
-    // Trả sản phẩm đầu tiên hoặc undefined
-    return rows[0];
+    const product = rows[0];
 
+    if (!product) {
+        return undefined;
+    }
+
+    // Lấy danh sách ảnh chi tiết
+    const [images] = await pool.query(`
+        SELECT image_url AS image
+        FROM product_images
+        WHERE product_id = ?
+        ORDER BY sort_order ASC, id ASC
+    `, [id]);
+
+    return {
+        ...product,
+
+        images: images.map(
+            (item) => item.image
+        )
+    };
 }
 
 // ==========================================
-// 5. THÊM SẢN PHẨM
+// 6. HÀM LƯU BỘ ẢNH CHI TIẾT
+// ==========================================
+
+async function saveImages(
+    conn,
+    productId,
+    images,
+    mainImage
+) {
+
+    // Xóa liên kết ảnh chi tiết cũ
+    await conn.query(
+        `DELETE FROM product_images
+         WHERE product_id = ?`,
+        [productId]
+    );
+
+    // Loại bỏ ảnh trùng và ảnh đại diện
+    const uniqueImages = [
+        ...new Set(images)
+    ].filter(
+        (image) =>
+            image && image !== mainImage
+    );
+
+    // Lưu theo thứ tự người dùng đã chọn
+    for (const [index, image] of uniqueImages.entries()) {
+
+        await conn.query(`
+            INSERT INTO product_images (
+                product_id,
+                image_url,
+                sort_order
+            )
+            VALUES (?, ?, ?)
+        `, [
+            productId,
+            image,
+            index
+        ]);
+    }
+}
+
+// ==========================================
+// 7. THÊM SẢN PHẨM
 // ==========================================
 
 export async function create(data) {
 
-    // Thực hiện INSERT vào bảng products
-    const [result] = await pool.query(
+    // Lấy kết nối riêng
+    const conn = await pool.getConnection();
 
-        // Khai báo các cột cần thêm dữ liệu
-        `INSERT INTO products (
-            name,
-            price,
-            image_url,
-            description,
-            stock,
-            category_id
-        ) VALUES (?, ?, ?, ?, ?, ?)`,
+    let productId;
 
-        // Truyền dữ liệu vào từng dấu hỏi
-        [
-            data.name,        // Tên sản phẩm
-            data.price,       // Giá bán
-            data.image,       // Đường dẫn ảnh
-            data.description, // Mô tả
-            data.stock,       // Tồn kho
-            data.categoryId   // ID danh mục
-        ]
+    try {
 
-    );
+        await conn.beginTransaction();
 
-    // Lấy thông tin sản phẩm vừa được tạo
-    return findById(result.insertId);
+        // Thêm thông tin sản phẩm
+        const [result] = await conn.query(`
+            INSERT INTO products (
+                name,
+                price,
+                image_url,
+                description,
+                stock,
+                category_id
+            )
+            VALUES (?, ?, ?, ?, ?, ?)
+        `, [
+            data.name,
+            data.price,
+            data.image,
+            cleanDescription(data.description),
+            data.stock,
+            data.categoryId
+        ]);
 
+        productId = result.insertId;
+
+        // Lưu danh sách ảnh chi tiết
+        await saveImages(
+            conn,
+            productId,
+            data.images ?? [],
+            data.image
+        );
+
+        await conn.commit();
+
+    } catch (err) {
+
+        await conn.rollback();
+        throw err;
+
+    } finally {
+
+        conn.release();
+    }
+
+    return findById(productId);
 }
 
 // ==========================================
-// 6. CẬP NHẬT SẢN PHẨM
+// 8. CẬP NHẬT SẢN PHẨM
 // ==========================================
 
 export async function update(id, data) {
 
-    // Thực hiện UPDATE trong MySQL
-    const [result] = await pool.query(
+    const conn = await pool.getConnection();
 
-        // Câu SQL cập nhật toàn bộ thông tin sản phẩm
-        `UPDATE products
-         SET
-            name = ?,
-            price = ?,
-            image_url = ?,
-            description = ?,
-            stock = ?,
-            category_id = ?
-         WHERE id = ?`,
+    try {
 
-        // Truyền dữ liệu cập nhật
-        [
-            data.name,        // Tên mới
-            data.price,       // Giá mới
-            data.image,       // Ảnh mới
-            data.description, // Mô tả mới
-            data.stock,       // Tồn kho mới
-            data.categoryId,  // Danh mục mới
-            id                // ID sản phẩm cần sửa
-        ]
+        await conn.beginTransaction();
 
-    );
+        // Kiểm tra và khóa sản phẩm
+        const [rows] = await conn.query(`
+            SELECT id
+            FROM products
+            WHERE id = ?
+            FOR UPDATE
+        `, [id]);
 
-    // Kiểm tra không có sản phẩm nào được tìm thấy
-    if (result.affectedRows === 0) {
+        if (!rows.length) {
 
-        // Trả undefined nếu không tồn tại
-        return undefined;
+            await conn.rollback();
 
+            return undefined;
+        }
+
+        // Cập nhật thông tin
+        await conn.query(`
+            UPDATE products
+            SET
+                name = ?,
+                price = ?,
+                image_url = ?,
+                description = ?,
+                stock = ?,
+                category_id = ?
+            WHERE id = ?
+        `, [
+            data.name,
+            data.price,
+            data.image,
+            cleanDescription(data.description),
+            data.stock,
+            data.categoryId,
+            id
+        ]);
+
+        // Chỉ thay bộ ảnh nếu Client gửi trường images
+        if (Array.isArray(data.images)) {
+
+            await saveImages(
+                conn,
+                id,
+                data.images,
+                data.image
+            );
+        }
+
+        await conn.commit();
+
+    } catch (err) {
+
+        await conn.rollback();
+        throw err;
+
+    } finally {
+
+        conn.release();
     }
 
-    // Lấy thông tin sản phẩm sau khi cập nhật
     return findById(id);
-
 }
 
 // ==========================================
-// 7. XÓA SẢN PHẨM
+// 9. XÓA SẢN PHẨM
 // ==========================================
 
 export async function remove(id) {
 
-    // Thực hiện DELETE sản phẩm theo ID
     const [result] = await pool.query(
-
-        // Câu SQL xóa sản phẩm
         "DELETE FROM products WHERE id = ?",
-
-        // Truyền ID sản phẩm cần xóa
         [id]
-
     );
 
-    // Trả true nếu xóa thành công
     return result.affectedRows > 0;
-
 }

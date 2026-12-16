@@ -1,106 +1,162 @@
-
-// Import Zod để kiểm tra dữ liệu
+// Import Zod
 import { z } from "zod";
 
 // ==========================================
-// 1. KIỂM TRA BODY SẢN PHẨM
+// 1. KIỂM TRA ĐƯỜNG DẪN HÌNH ẢNH
 // ==========================================
 
-// Khai báo cấu trúc dữ liệu sản phẩm hợp lệ
+const imageSchema = z.string()
+    .trim()
+    .max(500)
+    .refine((value) => {
+
+        // Cho phép ảnh rỗng để tương thích dữ liệu cũ
+        if (!value) return true;
+
+        // Hỗ trợ ảnh tĩnh trong project
+        if (
+            value.startsWith("/images/") ||
+            value.startsWith("/uploads/")
+        ) {
+            return true;
+        }
+
+        // Kiểm tra URL hình ảnh
+        try {
+
+            const url = new URL(value);
+
+            return ["http:", "https:"]
+                .includes(url.protocol);
+
+        } catch {
+
+            return false;
+        }
+
+    }, "Đường dẫn hình ảnh không hợp lệ");
+
+// ==========================================
+// 2. KIỂM TRA BODY SẢN PHẨM
+// ==========================================
+
 export const productSchema = z.object({
 
-    // Tên phải là chuỗi từ 2 đến 200 ký tự
+    // Tên sản phẩm
     name: z.string()
         .trim()
         .min(2, "Tên sản phẩm tối thiểu 2 ký tự")
         .max(200),
 
-    // Giá được chuyển sang số nguyên không âm
+    // Giá sản phẩm
     price: z.coerce.number()
         .int()
         .min(0, "Giá không được âm")
         .max(4294967295),
 
-    // Tồn kho là số nguyên không âm, mặc định 0
+    // Tồn kho
     stock: z.coerce.number()
         .int()
         .min(0, "Tồn kho không được âm")
         .max(4294967295)
         .default(0),
 
-    // ID danh mục phải là số nguyên dương
-    categoryId: z.coerce.number({
-        error: "Chưa chọn danh mục"
-    })
+    // Danh mục
+    categoryId: z.coerce.number()
         .int()
         .positive("Chưa chọn danh mục"),
 
-    // Đường dẫn ảnh tối đa 500 ký tự
-    image: z.string()
-        .trim()
-        .max(500)
-        .default(""),
+    // Ảnh đại diện
+    image: imageSchema.default(""),
 
-    // Mô tả sản phẩm tối đa 2000 ký tự
+    // Danh sách ảnh chi tiết
+    // Nếu không gửi thì giữ ảnh cũ khi cập nhật
+    images: z.array(
+        imageSchema.refine(
+            (value) => value.length > 0,
+            "Ảnh chi tiết không được rỗng"
+        )
+    )
+        .max(8, "Tối đa 8 ảnh chi tiết")
+        .optional(),
+
+    // Mô tả HTML từ CKEditor
     description: z.string()
         .trim()
-        .max(2000)
+        .max(20000)
         .default("")
 
 });
 
 // ==========================================
-// 2. KIỂM TRA QUERY STRING
+// 3. KIỂM TRA QUERY STRING
 // ==========================================
 
 export const productQuerySchema = z.object({
 
-    // Từ khóa tìm kiếm không bắt buộc
+    // Từ khóa tìm kiếm
     keyword: z.string()
         .trim()
+        .max(200)
         .optional(),
 
-    // ID danh mục không bắt buộc
+    // Lọc danh mục
     categoryId: z.coerce.number()
         .int()
         .positive()
         .optional(),
 
-    // Chỉ cho phép ba kiểu sắp xếp
+    // Các kiểu sắp xếp
     sort: z.enum([
         "newest",
+        "oldest",
+        "name_asc",
+        "name_desc",
         "price_asc",
-        "price_desc"
+        "price_desc",
+        "stock_asc",
+        "stock_desc"
     ]).default("newest"),
 
-    // Số trang phải lớn hơn hoặc bằng 1
+    // Trang hiện tại
     page: z.coerce.number()
         .int()
         .min(1)
         .default(1),
 
-    // Giới hạn từ 1 đến 50 sản phẩm mỗi trang
+    // Số sản phẩm mỗi trang
     limit: z.coerce.number()
         .int()
         .min(1)
         .max(50)
         .default(12),
 
-    // Kiểm tra tham số lọc sản phẩm còn hàng
-     inStockOnly: z.enum(["true", "false"])
+    // Lọc tồn kho mới
+    stockStatus: z.enum([
+        "all",
+        "in_stock",
+        "low_stock",
+        "out_of_stock"
+    ]).default("all"),
+
+    // Giữ tương thích chức năng lọc cũ
+    inStockOnly: z.enum(["true", "false"])
         .optional()
-        .transform((value) => value === "true")
+        .transform(
+            (value) => value === "true"
+        )
+
 });
 
 // ==========================================
-// 3. KIỂM TRA ID TRÊN URL
+// 4. KIỂM TRA ID TRÊN URL
 // ==========================================
 
 export const idParamSchema = z.object({
 
-    // ID phải là số nguyên dương
     id: z.coerce.number()
         .int()
-        .positive("id phải là số nguyên dương")
-
+        .positive(
+            "id phải là số nguyên dương"
+        )
 });
