@@ -39,6 +39,9 @@ import uploadRoutes from "./routes/upload.routes.js";
 import adminCategoryRoutes
     from "./routes/admin-category.routes.js";
 
+import adminManagementRoutes
+    from "./routes/admin-management.routes.js";
+
 // Import middleware xử lý lỗi
 import {
     errorHandler,
@@ -152,6 +155,9 @@ app.use(
     "/api/admin/categories",
     adminCategoryRoutes
 );
+
+// Quản trị danh sách đơn hàng và khách hàng
+app.use("/api/admin", adminManagementRoutes);
 
 // ==========================================
 // 7. XỬ LÝ LỖI
