@@ -329,28 +329,49 @@ export async function create({
 }
 
 
+
 // ==========================================
-// 2. LẤY CHI TIẾT ĐƠN HÀNG THEO ID
+// 2. LẤY CHI TIẾT ĐƠN HÀNG
 // ==========================================
 
 export async function findById(id) {
 
-    // Truy vấn thông tin đơn hàng
+    // ==========================================
+    // 1. TRUY VẤN THÔNG TIN ĐƠN HÀNG
+    // ==========================================
+
     const [orders] = await pool.query(
 
         `SELECT
-            id,
-            user_id AS userId,
-            customer_name AS customerName,
-            phone,
-            address,
-            total,
-            status,
-            payment_method AS paymentMethod,
-            payment_status AS paymentStatus,
-            created_at AS createdAt
-         FROM orders
-         WHERE id = ?`,
+            o.id,
+            o.user_id AS userId,
+            o.customer_name AS customerName,
+            o.phone,
+            o.address,
+            o.total,
+            o.status,
+            o.payment_method AS paymentMethod,
+            o.payment_status AS paymentStatus,
+            o.created_at AS createdAt,
+
+            p.status AS payosStatus,
+            p.expires_at AS paymentExpiresAt,
+            p.amount_received AS paymentAmountReceived
+
+         FROM orders o
+
+         LEFT JOIN payments p
+            ON o.payment_method = 'payos'
+            AND p.id = (
+                SELECT p2.id
+                FROM payments p2
+                WHERE p2.order_id = o.id
+                  AND p2.payos_order_code IS NOT NULL
+                ORDER BY p2.id DESC
+                LIMIT 1
+            )
+
+         WHERE o.id = ?`,
 
         [id]
 
@@ -359,37 +380,78 @@ export async function findById(id) {
     // Lấy đơn hàng đầu tiên
     const order = orders[0];
 
-    // Kiểm tra đơn hàng tồn tại
+    // Kiểm tra đơn hàng có tồn tại không
     if (!order) {
 
         return undefined;
 
     }
 
-    // Truy vấn danh sách sản phẩm
+    // ==========================================
+    // 2. LẤY DANH SÁCH SẢN PHẨM
+    // ==========================================
+
     const [items] = await pool.query(
 
         `SELECT
             oi.product_id AS productId,
             p.name,
+
+            p.image_url AS image,
+
             oi.quantity,
             oi.unit_price AS unitPrice
+
          FROM order_items oi
-         JOIN products p ON p.id = oi.product_id
-         WHERE oi.order_id = ?`,
+
+         JOIN products p
+            ON p.id = oi.product_id
+
+         WHERE oi.order_id = ?
+
+         ORDER BY oi.product_id ASC`,
 
         [id]
 
     );
 
-    // Trả về đơn hàng và chi tiết sản phẩm
+    // ==========================================
+    // 3. CHUẨN HÓA DỮ LIỆU VÀ TRẢ KẾT QUẢ
+    // ==========================================
+
     return {
+
+        // Thông tin chung của đơn hàng
         ...order,
-        items
+
+        total: Number(order.total),
+
+        paymentExpiresAt:
+            order.paymentExpiresAt == null
+                ? null
+                : Number(order.paymentExpiresAt),
+
+        paymentAmountReceived:
+            order.paymentAmountReceived == null
+                ? null
+                : Number(order.paymentAmountReceived),
+
+        // Danh sách sản phẩm
+        items: items.map((item) => ({
+
+            ...item,
+
+            productId: Number(item.productId),
+
+            quantity: Number(item.quantity),
+
+            unitPrice: Number(item.unitPrice)
+
+        }))
+
     };
 
 }
-
 
 // ==========================================
 // 3. LẤY DANH SÁCH TẤT CẢ ĐƠN HÀNG
@@ -444,35 +506,69 @@ export async function findAll({ status } = {}) {
 }
 
 
+
 // ==========================================
 // 4. LẤY ĐƠN HÀNG CỦA NGƯỜI DÙNG
 // ==========================================
 
 export async function findByUser(userId) {
 
-    // Chỉ lấy đơn hàng thuộc tài khoản hiện tại
+    // Chỉ lấy đơn thuộc tài khoản đang đăng nhập
     const [rows] = await pool.query(
 
         `SELECT
-            id,
-            total,
-            status,
-            payment_method AS paymentMethod,
-            payment_status AS paymentStatus,
-            created_at AS createdAt
-         FROM orders
-         WHERE user_id = ?
-         ORDER BY id DESC`,
+            o.id,
+            o.total,
+            o.status,
+            o.payment_method AS paymentMethod,
+            o.payment_status AS paymentStatus,
+            o.created_at AS createdAt,
+
+            p.status AS payosStatus,
+            p.expires_at AS paymentExpiresAt,
+            p.amount_received AS paymentAmountReceived
+
+         FROM orders o
+
+         LEFT JOIN payments p
+            ON o.payment_method = 'payos'
+            AND p.id = (
+                SELECT p2.id
+                FROM payments p2
+                WHERE p2.order_id = o.id
+                  AND p2.payos_order_code IS NOT NULL
+                ORDER BY p2.id DESC
+                LIMIT 1
+            )
+
+         WHERE o.user_id = ?
+
+         ORDER BY o.id DESC`,
 
         [userId]
 
     );
 
-    // Trả danh sách đơn hàng
-    return rows;
+    // Chuẩn hóa dữ liệu số trả về từ MySQL
+    return rows.map((order) => ({
+
+        ...order,
+
+        total: Number(order.total),
+
+        paymentExpiresAt:
+            order.paymentExpiresAt == null
+                ? null
+                : Number(order.paymentExpiresAt),
+
+        paymentAmountReceived:
+            order.paymentAmountReceived == null
+                ? null
+                : Number(order.paymentAmountReceived)
+
+    }));
 
 }
-
 
 // ==========================================
 // 5. CẬP NHẬT TRẠNG THÁI ĐƠN HÀNG
@@ -593,6 +689,38 @@ export async function updateStatus(id, newStatus) {
 
             }
 
+            // Kiểm tra giao dịch payOS cần đối soát
+            if (
+                order.paymentMethod === "payos" &&
+                newStatus !== "cancelled"
+            ) {
+
+                const [[payment]] = await conn.query(
+
+                    `SELECT status
+                    FROM payments
+                    WHERE order_id = ?
+                    AND payos_order_code IS NOT NULL
+                    ORDER BY id DESC
+                    LIMIT 1
+                    FOR UPDATE`,
+
+                    [id]
+
+                );
+
+                // Không tiếp tục xử lý giao dịch bất thường
+                if (payment?.status === "review") {
+
+                    throw new HttpError(
+                        409,
+                        "Giao dịch đang cần đối soát. " +
+                        "Không thể tiếp tục xử lý đơn hàng."
+                    );
+
+                }
+
+            }
 
             // ==========================================
             // 5.4. HOÀN LẠI TỒN KHO KHI HỦY ĐƠN

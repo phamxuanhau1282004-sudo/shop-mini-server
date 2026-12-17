@@ -6,6 +6,9 @@ import { HttpError } from "../utils/HttpError.js";
 
 import { findById } from "./order.model.js";
 
+import {
+    enqueueOrderEmail
+} from "./email.model.js";
 
 // ==========================================
 // 1. THỰC HIỆN TRANSACTION THANH TOÁN
@@ -122,7 +125,12 @@ async function cancelLocal(
              ORDER BY product_id`,
             [order.id]
         );
-
+        // Thêm email thông báo hủy đơn vào hàng đợi
+        await enqueueOrderEmail(
+            conn,
+            order.id,
+            "order_cancelled"
+        );
         // Hoàn lại tồn kho
         for (const item of items) {
 
@@ -363,19 +371,26 @@ async function applyProviderResult(
 }
 
 
+
 // ==========================================
-// 4. TẠO LINK THANH TOÁN
+// 4. TẠO LINK VÀ LẤY MÃ QR THANH TOÁN
 // ==========================================
 
 export async function createPaymentLink(orderId, user) {
 
+    // Khởi tạo kết nối payOS
     const payOS = getPayOS();
 
-    // Đánh dấu đã bắt đầu gọi payOS
-    // trước khi thực hiện request bên ngoài
-    await withPayment(orderId, user,
+    // ==========================================
+    // 4.1. ĐÁNH DẤU BẮT ĐẦU TẠO GIAO DỊCH
+    // ==========================================
+
+    await withPayment(
+        orderId,
+        user,
         async (conn, order, payment) => {
 
+            // Kiểm tra trạng thái đơn hàng
             if (
                 order.status !== "pending" ||
                 order.payment_status !== "unpaid"
@@ -388,6 +403,7 @@ export async function createPaymentLink(orderId, user) {
 
             }
 
+            // Kiểm tra thời gian hết hạn
             if (
                 Number(payment.expires_at) <=
                 Math.floor(Date.now() / 1000)
@@ -400,6 +416,21 @@ export async function createPaymentLink(orderId, user) {
 
             }
 
+            // Không tiếp tục yêu cầu thanh toán toàn bộ
+            // nếu giao dịch đã nhận một phần tiền
+            if (
+                payment.status === "review" ||
+                Number(payment.amount_received) > 0
+            ) {
+
+                throw new HttpError(
+                    409,
+                    "Giao dịch đang cần được đối soát"
+                );
+
+            }
+
+            // Đánh dấu đã bắt đầu kết nối payOS
             await conn.query(
                 `UPDATE payments
                  SET payos_started = TRUE
@@ -410,10 +441,16 @@ export async function createPaymentLink(orderId, user) {
         }
     );
 
-    return withPayment(orderId, user,
+    // ==========================================
+    // 4.2. TẠO HOẶC TÁI SỬ DỤNG GIAO DỊCH
+    // ==========================================
+
+    const result = await withPayment(
+        orderId,
+        user,
         async (conn, order, payment) => {
 
-            // Kiểm tra lại sau khi khóa đơn
+            // Kiểm tra lại sau khi khóa đơn hàng
             if (
                 order.status !== "pending" ||
                 order.payment_status !== "unpaid" ||
@@ -428,53 +465,121 @@ export async function createPaymentLink(orderId, user) {
 
             }
 
-            // Tái sử dụng link đã tạo
-            if (payment.checkout_url) {
+            if (
+                payment.status === "review" ||
+                Number(payment.amount_received) > 0
+            ) {
 
-                return {
-                    checkoutUrl: payment.checkout_url
-                };
+                throw new HttpError(
+                    409,
+                    "Giao dịch đang cần được đối soát"
+                );
 
             }
 
-            // Địa chỉ Frontend
+            // ==========================================
+            // 4.3. TÁI SỬ DỤNG LINK ĐÃ TẠO
+            // ==========================================
+
+            if (payment.checkout_url) {
+
+                // Kiểm tra lại giao dịch tại payOS
+                const info =
+                    await payOS.paymentRequests.get(
+                        Number(payment.payos_order_code)
+                    );
+
+                // Đồng bộ kết quả chính thức
+                await applyProviderResult(
+                    conn,
+                    order,
+                    payment,
+                    info
+                );
+
+                // Không hiển thị QR nếu đã thanh toán,
+                // đang xử lý, hết hạn hoặc bị hủy
+                if (
+                    info.status !== "PENDING" ||
+                    Number(info.amountPaid) !== 0 ||
+                    Number(payment.expires_at) <=
+                        Math.floor(Date.now() / 1000)
+                ) {
+
+                    // Trả null để transaction vẫn commit
+                    // kết quả đối soát vừa thực hiện
+                    return null;
+
+                }
+
+                // Đọc thông tin QR đã lưu trong MySQL
+                const details =
+                    normalizePayOSDetails(
+                        payment.payos_details
+                    );
+
+                // Trả dữ liệu để khách tiếp tục thanh toán
+                return buildPaymentResponse(
+                    payment,
+                    payment.checkout_url,
+                    details
+                );
+
+            }
+
+            // ==========================================
+            // 4.4. CẤU HÌNH ĐỊA CHỈ FRONTEND
+            // ==========================================
+
             const clientUrl = (
                 process.env.CLIENT_URL ||
                 "http://localhost:5173"
             ).replace(/\/+$/, "");
 
+            // Giữ đường dẫn xác nhận đơn hàng hiện tại
             const returnUrl =
                 `${clientUrl}/orders/${order.id}`;
 
             let link;
 
+            // ==========================================
+            // 4.5. TẠO YÊU CẦU THANH TOÁN PAYOS
+            // ==========================================
+
             try {
 
-                // Tạo yêu cầu thanh toán
                 link = await payOS.paymentRequests.create({
 
+                    // Mã giao dịch đã lưu trong MySQL
                     orderCode:
                         Number(payment.payos_order_code),
 
+                    // Số tiền do Backend tính toán
                     amount:
                         Number(payment.amount),
 
+                    // Nội dung chuyển khoản
                     description:
                         payment.transfer_code,
 
+                    // Thời gian hết hạn
                     expiredAt:
                         Number(payment.expires_at),
 
+                    // Địa chỉ khi thanh toán thành công
                     returnUrl,
 
+                    // Địa chỉ khi khách quay về
                     cancelUrl: returnUrl
 
                 });
 
             } catch {
 
-                // Khôi phục thông tin nếu request trước đã
-                // tạo link nhưng bị mất kết nối
+                // ==========================================
+                // 4.6. KHÔI PHỤC GIAO DỊCH ĐÃ TẠO
+                // ==========================================
+
                 let existing;
 
                 try {
@@ -493,37 +598,70 @@ export async function createPaymentLink(orderId, user) {
 
                 }
 
-                // Kiểm tra dữ liệu link đã tồn tại
+                // Đối soát giao dịch đã tồn tại
+                await applyProviderResult(
+                    conn,
+                    order,
+                    payment,
+                    existing
+                );
+
+                // Không tạo thêm link nếu giao dịch
+                // đã có thay đổi trạng thái
                 if (
                     existing.status !== "PENDING" ||
                     Number(existing.amountPaid) !== 0
                 ) {
 
-                    throw new HttpError(
-                        409,
-                        "Vui lòng kiểm tra trạng thái thanh toán"
-                    );
+                    return null;
 
                 }
 
+                // Khôi phục đường dẫn thanh toán
+                // Không tự tạo dữ liệu QR giả
                 link = {
+
                     orderCode: existing.orderCode,
+
                     amount: existing.amount,
+
                     paymentLinkId: existing.id,
+
                     status: existing.status,
+
                     checkoutUrl:
                         `https://pay.payos.vn/web/${existing.id}`
+
                 };
 
             }
 
-            // Kiểm tra dữ liệu trả về
+            // ==========================================
+            // 4.7. KIỂM TRA DỮ LIỆU PAYOS
+            // ==========================================
+
             if (
                 Number(link.orderCode) !==
                     Number(payment.payos_order_code) ||
+
                 Number(link.amount) !==
                     Number(payment.amount) ||
+
+                Number(link.amount) !==
+                    Number(order.total) ||
+
                 !link.paymentLinkId ||
+
+                (
+                    payment.payos_link_id &&
+                    payment.payos_link_id !== link.paymentLinkId
+                ) ||
+
+                (
+                    link.currency &&
+                    link.currency !== "VND"
+                ) ||
+
                 link.status !== "PENDING"
             ) {
 
@@ -534,12 +672,27 @@ export async function createPaymentLink(orderId, user) {
 
             }
 
-            const url = new URL(link.checkoutUrl);
+            // Kiểm tra địa chỉ thanh toán
+            let url;
 
-            // Chỉ chuyển đến trang thanh toán payOS
+            try {
+
+                url = new URL(link.checkoutUrl);
+
+            } catch {
+
+                throw new HttpError(
+                    502,
+                    "Đường dẫn thanh toán không hợp lệ"
+                );
+
+            }
+
+            // Chỉ sử dụng HTTPS của payOS
             if (
-                url.protocol !== "https:" ||
-                url.hostname !== "pay.payos.vn"
+                url.origin !== "https://pay.payos.vn" ||
+                url.username ||
+                url.password
             ) {
 
                 throw new HttpError(
@@ -549,27 +702,75 @@ export async function createPaymentLink(orderId, user) {
 
             }
 
-            // Lưu thông tin link
+            // ==========================================
+            // 4.8. LẤY THÔNG TIN QR TỪ PAYOS
+            // ==========================================
+
+            const details =
+                normalizePayOSDetails(link);
+
+            // ==========================================
+            // 4.9. LƯU THÔNG TIN THANH TOÁN
+            // ==========================================
+
             await conn.query(
                 `UPDATE payments
                  SET payos_link_id = ?,
-                     checkout_url = ?
+                     checkout_url = ?,
+                     payos_details = ?
                  WHERE id = ?`,
                 [
                     link.paymentLinkId,
+
                     link.checkoutUrl,
+
+                    details
+                        ? JSON.stringify(details)
+                        : null,
+
                     payment.id
                 ]
             );
 
-            return {
-                checkoutUrl: link.checkoutUrl
-            };
+            // Kiểm tra giao dịch đã hết hạn
+            // trong quá trình kết nối hay chưa
+            if (
+                Number(payment.expires_at) <=
+                Math.floor(Date.now() / 1000)
+            ) {
+
+                return null;
+
+            }
+
+            // ==========================================
+            // 4.10. TRẢ KẾT QUẢ CHO FRONTEND
+            // ==========================================
+
+            return buildPaymentResponse(
+                payment,
+                link.checkoutUrl,
+                details
+            );
 
         }
     );
 
+    // Ném lỗi sau khi transaction đã commit
+    // để không mất kết quả đối soát
+    if (!result) {
+
+        throw new HttpError(
+            409,
+            "Vui lòng kiểm tra lại trạng thái thanh toán"
+        );
+
+    }
+
+    return result;
+
 }
+
 
 
 // ==========================================
@@ -582,18 +783,23 @@ export async function syncPayment(
     webhookLinkId = null
 ) {
 
-    await withPayment(orderId, user,
+    // Lấy số tiền thực tế đã nhận
+    const amountReceived = await withPayment(
+        orderId,
+        user,
         async (conn, order, payment) => {
 
             // Đơn chưa từng tạo link thanh toán
             if (!payment.payos_started) {
 
+                // Kiểm tra hết hạn
                 if (
                     order.status === "pending" &&
                     Number(payment.expires_at) <=
                         Math.floor(Date.now() / 1000)
                 ) {
 
+                    // Hủy đơn và hoàn lại tồn kho
                     await cancelLocal(
                         conn,
                         order,
@@ -604,17 +810,19 @@ export async function syncPayment(
 
                 }
 
-                return;
+                return Number(
+                    payment.amount_received
+                );
 
             }
 
-            // Lấy dữ liệu trực tiếp từ payOS
+            // Lấy trạng thái trực tiếp từ payOS
             const info =
                 await getPayOS().paymentRequests.get(
                     Number(payment.payos_order_code)
                 );
 
-            // Kiểm tra link trong Webhook
+            // Kiểm tra ID link trong Webhook
             if (
                 webhookLinkId &&
                 info.id !== webhookLinkId
@@ -627,7 +835,7 @@ export async function syncPayment(
 
             }
 
-            // Đối soát giao dịch
+            // Đối soát kết quả giao dịch
             await applyProviderResult(
                 conn,
                 order,
@@ -635,13 +843,26 @@ export async function syncPayment(
                 info
             );
 
+            // Trả số tiền payOS đã xác nhận
+            return Number(info.amountPaid);
+
         }
     );
 
-    return findById(orderId);
+    // Lấy thông tin đơn hàng mới nhất
+    const order = await findById(orderId);
+
+    // Giữ cấu trúc Order hiện tại
+    // và bổ sung số tiền đã nhận
+    return {
+
+        ...order,
+
+        paymentAmountReceived: amountReceived
+
+    };
 
 }
-
 
 // ==========================================
 // 6. HỦY THANH TOÁN
@@ -759,5 +980,103 @@ export async function findByOrderCode(orderCode) {
     );
 
     return payment;
+
+}
+
+// ==========================================
+// XỬ LÝ THÔNG TIN QR PAYOS
+// ==========================================
+
+function normalizePayOSDetails(value) {
+
+    if (!value) return null;
+
+    let data = value;
+
+    // MySQL có thể trả JSON dưới dạng chuỗi
+    try {
+
+        if (Buffer.isBuffer(data)) {
+            data = data.toString("utf8");
+        }
+
+        if (typeof data === "string") {
+            data = JSON.parse(data);
+        }
+
+    } catch {
+
+        return null;
+
+    }
+
+    // Các trường bắt buộc để hiển thị QR
+    const requiredFields = [
+        "qrCode",
+        "bin",
+        "accountNumber",
+        "accountName",
+        "description"
+    ];
+
+    // Kiểm tra cấu trúc dữ liệu
+    if (
+        !data ||
+        typeof data !== "object" ||
+        requiredFields.some(
+            (key) =>
+                typeof data[key] !== "string" ||
+                !data[key].trim()
+        )
+    ) {
+
+        return null;
+
+    }
+
+    // Chỉ trả các trường cần thiết cho Frontend
+    return {
+        qrCode: data.qrCode,
+        bin: data.bin,
+        accountNumber: data.accountNumber,
+        accountName: data.accountName,
+        description: data.description
+    };
+
+}
+
+
+// ==========================================
+// CHUẨN HÓA KẾT QUẢ TẠO THANH TOÁN
+// ==========================================
+
+function buildPaymentResponse(payment, checkoutUrl, details) {
+
+    return {
+
+        // Link thanh toán dự phòng
+        checkoutUrl,
+
+        // Mã thanh toán payOS
+        orderCode: Number(payment.payos_order_code),
+
+        // Số tiền phải thanh toán
+        amount: Number(payment.amount),
+
+        // Thời gian hết hạn
+        expiresAt: Number(payment.expires_at),
+
+        // Thông tin chuyển khoản từ payOS
+        qrCode: details?.qrCode ?? null,
+
+        bin: details?.bin ?? null,
+
+        accountNumber: details?.accountNumber ?? null,
+
+        accountName: details?.accountName ?? null,
+
+        description: details?.description ?? null
+
+    };
 
 }

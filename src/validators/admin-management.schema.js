@@ -37,6 +37,14 @@ export const adminOrderQuerySchema = z.object({
         "cancelled"
     ]).default("all"),
 
+    // Lọc phương thức thanh toán
+    paymentMethod: z.enum([
+        "all",
+        "cod",
+        "payos",
+        "sepay"
+    ]).default("all"),
+
     paymentStatus: z.enum([
         "all",
         "unpaid",

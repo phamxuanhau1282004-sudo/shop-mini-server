@@ -6,7 +6,8 @@
     "dev": "node --watch --env-file=.env src/server.js",
     "start": "node --env-file=.env src/server.js",
     "create-admin": "node --env-file=.env src/scripts/create-admin.js",
-    "mail-worker": "node --env-file=.env src/scripts/email-worker.js"
+    "mail-worker": "node --env-file=.env src/scripts/email-worker.js",
+    "seed-products": "node --env-file=.env src/scripts/seed-products.js"
   },
   "dependencies": {
     "@payos/node": "^2.0.6",
