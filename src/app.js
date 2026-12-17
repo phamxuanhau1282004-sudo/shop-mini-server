@@ -39,16 +39,27 @@ import uploadRoutes from "./routes/upload.routes.js";
 import adminCategoryRoutes
     from "./routes/admin-category.routes.js";
 
+// Route quản trị đơn hàng và khách hàng
 import adminManagementRoutes
     from "./routes/admin-management.routes.js";
 
-// Import Route quản lý tài khoản
-import accountRoutes from "./routes/account.routes.js";
+// Route quản lý tài khoản
+import accountRoutes
+    from "./routes/account.routes.js";
 
-// Import Route thanh toán
-import paymentRoutes from "./routes/payment.routes.js";
+// Route thanh toán
+import paymentRoutes
+    from "./routes/payment.routes.js";
 
-// Import middleware xử lý lỗi
+// Route đăng nhập Google
+import googleAuthRoutes
+    from "./routes/google-auth.routes.js";
+
+// Route thiết lập mật khẩu cho tài khoản Google
+import passwordSetupRoutes
+    from "./routes/password-setup.routes.js";
+
+// Middleware xử lý lỗi
 import {
     errorHandler,
     notFound
@@ -61,7 +72,7 @@ import {
 // Cấu hình thông báo lỗi Zod tiếng Việt
 z.config(z.locales.vi());
 
-// Khởi tạo Express trước khi sử dụng app.use()
+// Khởi tạo Express
 const app = express();
 
 // Kiểm tra JWT_SECRET
@@ -138,7 +149,12 @@ app.get("/api/health", (req, res) => {
 // 6. ĐĂNG KÝ CÁC NHÓM ROUTE
 // ==========================================
 
-// API tài khoản
+// API đăng nhập Google
+// Đặt trước Route xác thực thông thường
+app.use("/api/auth/google", googleAuthRoutes);
+
+// API đăng nhập, đăng ký và xác thực
+// Chỉ khai báo một lần
 app.use("/api/auth", authRoutes);
 
 // API sản phẩm
@@ -162,13 +178,19 @@ app.use(
     adminCategoryRoutes
 );
 
-// Đăng ký Route tài khoản
+// API thiết lập mật khẩu cho tài khoản Google
+app.use(
+    "/api/account/password/setup",
+    passwordSetupRoutes
+);
+
+// API quản lý tài khoản hiện có
 app.use("/api/account", accountRoutes);
 
-// Quản trị danh sách đơn hàng và khách hàng
+// API quản trị đơn hàng và khách hàng
 app.use("/api/admin", adminManagementRoutes);
 
-// Đăng ký các API thanh toán
+// API thanh toán PayOS
 app.use("/api/payments", paymentRoutes);
 
 // ==========================================

@@ -19,6 +19,9 @@ import * as User from "../models/user.model.js";
 // Import lớp lỗi HTTP
 import { HttpError } from "../utils/HttpError.js";
 
+// Import hàm xác minh tài khoản Google
+import { verifyGoogleToken }
+    from "../config/google.js";
 
 // ==========================================
 // 1. CẬP NHẬT THÔNG TIN CÁ NHÂN
@@ -220,4 +223,97 @@ export async function uploadAvatar(req, res) {
         throw err;
 
     }
+}
+// ==========================================
+// 4. THIẾT LẬP MẬT KHẨU CHO TÀI KHOẢN GOOGLE
+// ==========================================
+
+export async function setupPassword(req, res) {
+
+    // Lấy ID tài khoản đang đăng nhập
+    const userId = req.user.id;
+
+    // Lấy dữ liệu đã được Zod kiểm tra
+    const {
+        newPassword,
+        credential
+    } = req.valid.body;
+
+    // Lấy thông tin tài khoản hiện tại
+    const account = await User.findById(userId);
+
+    // Kiểm tra tài khoản tồn tại
+    if (!account) {
+
+        throw new HttpError(
+            404,
+            "Không tìm thấy tài khoản"
+        );
+
+    }
+
+    // Kiểm tra quyền khách hàng
+    if (account.role !== "customer") {
+
+        throw new HttpError(
+            403,
+            "Không hỗ trợ thiết lập mật khẩu bằng Google"
+        );
+
+    }
+
+    // Kiểm tra đã có mật khẩu hay chưa
+    if (account.hasPassword) {
+
+        throw new HttpError(
+            409,
+            "Tài khoản đã có mật khẩu. Vui lòng sử dụng chức năng đổi mật khẩu."
+        );
+
+    }
+
+    // Xác minh Google Credential
+    const googleAccount =
+        await verifyGoogleToken(credential);
+
+    // Băm mật khẩu trước khi lưu MySQL
+    const passwordHash = await bcrypt.hash(
+        newPassword,
+        10
+    );
+
+    // Thiết lập mật khẩu
+    // Model kiểm tra Google ID có đúng với tài khoản không
+    const updated = await User.setGooglePassword(
+
+        userId,
+
+        googleAccount.googleId,
+
+        passwordHash
+
+    );
+
+    // Không cập nhật được
+    if (!updated) {
+
+        throw new HttpError(
+            409,
+            "Tài khoản Google không khớp hoặc mật khẩu đã được thiết lập"
+        );
+
+    }
+
+    // Lấy thông tin sau khi cập nhật
+    const user = await User.findById(userId);
+
+    // Trả kết quả
+    return res.status(200).json({
+
+        message: "Thiết lập mật khẩu thành công",
+
+        user
+
+    });
+
 }

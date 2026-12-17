@@ -266,3 +266,114 @@ GET {{api}}/products/1
 
 ### 35. LỌC DANH SÁCH ĐƠN ĐÃ HỦY
 GET {{api}}/orders?status=cancelled
+
+@base = http://localhost:4000/api
+@customerToken = DAN_TOKEN_CUSTOMER
+@adminToken = DAN_TOKEN_ADMIN
+
+### 1. ĐĂNG KÝ CUSTOMER - 201
+
+POST {{base}}/auth/register
+Content-Type: application/json
+
+{
+  "fullName": "Phạm Xuân Hậu",
+  "email": "hau@example.com",
+  "password": "MatKhau123"
+}
+
+### 2. ĐĂNG KÝ TRÙNG EMAIL - 409
+
+POST {{base}}/auth/register
+Content-Type: application/json
+
+{
+  "fullName": "Phạm Xuân Hậu",
+  "email": "hau@example.com",
+  "password": "MatKhau123"
+}
+
+### 3. ĐĂNG KÝ MẬT KHẨU KHÔNG CÓ CHỮ - 400
+
+POST {{base}}/auth/register
+Content-Type: application/json
+
+{
+  "fullName": "Khách kiểm thử",
+  "email": "test@example.com",
+  "password": "12345678"
+}
+
+### 4. ĐĂNG NHẬP CUSTOMER - 200
+
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "hau@example.com",
+  "password": "MatKhau123"
+}
+
+### 5. ĐĂNG NHẬP SAI MẬT KHẨU - 401
+
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "hau@example.com",
+  "password": "sai-mat-khau"
+}
+
+### 6. LẤY THÔNG TIN TÀI KHOẢN - 200
+
+GET {{base}}/auth/me
+Authorization: Bearer {{customerToken}}
+
+### 7. THÊM SẢN PHẨM KHÔNG TOKEN - 401
+
+POST {{base}}/products
+Content-Type: application/json
+
+{
+  "name": "Mũ lưỡi trai",
+  "price": 120000,
+  "stock": 10,
+  "categoryId": 1
+}
+
+### 8. CUSTOMER THÊM SẢN PHẨM - 403
+
+POST {{base}}/products
+Content-Type: application/json
+Authorization: Bearer {{customerToken}}
+
+{
+  "name": "Mũ lưỡi trai",
+  "price": 120000,
+  "stock": 10,
+  "categoryId": 1
+}
+
+### 9. ADMIN THÊM SẢN PHẨM - 201
+
+POST {{base}}/products
+Content-Type: application/json
+Authorization: Bearer {{adminToken}}
+
+{
+  "name": "Mũ lưỡi trai",
+  "price": 120000,
+  "stock": 10,
+  "categoryId": 1,
+  "image": "",
+  "description": "Sản phẩm kiểm thử Lab 8"
+}
+
+### 10. LẤY ĐƠN HÀNG CỦA TÔI - 200
+
+GET {{base}}/orders/my
+Authorization: Bearer {{customerToken}}
+
+### 11. ĐƠN HÀNG KHÔNG TOKEN - 401
+
+GET {{base}}/orders/my

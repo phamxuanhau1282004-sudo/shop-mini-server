@@ -68,40 +68,59 @@ export async function register(req, res) {
 
 // ==========================================
 // 2. ĐĂNG NHẬP
+// HỖ TRỢ TÀI KHOẢN THƯỜNG VÀ GOOGLE
 // ==========================================
 
 export async function login(req, res) {
 
-  // Lấy email và mật khẩu đã kiểm tra
+  // Lấy email và mật khẩu đã được kiểm tra
   const { email, password } = req.valid.body;
 
   // Tìm tài khoản bằng email
   const found = await User.findByEmail(email);
 
-  // So sánh mật khẩu với password_hash
+  // Kiểm tra tài khoản có tồn tại và có mật khẩu
+  // Tài khoản đăng ký bằng Google có passwordHash = NULL
   const ok =
     found &&
+    found.passwordHash &&
     await bcrypt.compare(
       password,
       found.passwordHash
     );
 
-  // Dùng chung thông báo cho sai email và sai mật khẩu
+  // Dùng chung thông báo khi đăng nhập không hợp lệ
   if (!ok) {
+
     throw new HttpError(
       401,
       "Email hoặc mật khẩu không đúng"
     );
+
   }
 
-  // Tìm thông tin người dùng không chứa mật khẩu
+  // Lấy thông tin người dùng không chứa mật khẩu
   const user = await User.findById(found.id);
 
+  // Kiểm tra tài khoản còn tồn tại
+  if (!user) {
+
+    throw new HttpError(
+      401,
+      "Email hoặc mật khẩu không đúng"
+    );
+
+  }
+
   // Trả về HTTP 200 và JWT
-  res.json({
+  return res.status(200).json({
+
     user,
+
     token: signToken(user),
+
   });
+
 }
 
 // ==========================================
